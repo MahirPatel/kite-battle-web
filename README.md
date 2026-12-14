@@ -49,7 +49,8 @@ only allow them on https pages.
    ```bash
    npm run deploy
    ```
-   You get a link like `https://kai-po-che.<your-name>.workers.dev`. Share it and play.
+   The game is live at https://kite-battle.kaipoche.workers.dev (worker name `kite-battle` in
+   `wrangler.jsonc`, account subdomain `kaipoche` in the Cloudflare dashboard). Share it and play.
 
 Run `npm run deploy` again whenever you change something.
 

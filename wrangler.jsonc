@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "kai-po-che",
+  "name": "kite-battle",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
   // Game files (HTML, CSS, JS, sounds) served straight from Cloudflare's edge.
