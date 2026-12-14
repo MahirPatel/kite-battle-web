@@ -1,6 +1,11 @@
 :root{--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);color-scheme:light;--paper:#fff8ec;--ink:#2b1a12;--soft:#76584a;--line:#efdcc4;--chip:#fbe9cc;--field:#fff;--rani:#e5266e;--gold:#ffb627;--teal:#0f8a7e}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
+/* Slim scrollbars in the game's colours instead of the browser's grey ones (standard first, WebKit for older Safari). */
+*{scrollbar-width:thin;scrollbar-color:rgba(118,88,74,.42) transparent}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:rgba(118,88,74,.42);border-radius:8px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
 html,body{height:100%;margin:0;overscroll-behavior:none}
 body{background:#7cc0ee;color:var(--ink);font:16px/1.5 "Hind Vadodara",system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
 #sky{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
@@ -54,6 +59,9 @@ label{font-weight:600;font-size:14px;display:block;margin:18px 0 6px}
 .invited #nick{order:0}.invited label{order:-1}.invited .join{order:1}.invited #create{order:2;background:var(--chip);color:var(--ink);margin-top:10px}.invited #join{background:var(--rani);color:#fff}
 .homex{margin-top:4px}.homex .btn{min-height:40px;font-size:15px;padding:6px 14px}
 .tip{margin-top:8px}
+.credit{margin-top:14px;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px;color:var(--soft);opacity:.85}
+.credit a{color:inherit;text-decoration:none;display:inline-block;padding:3px 1px}
+.credit a:hover{color:var(--rani);text-decoration:underline}
 #code{text-transform:uppercase;letter-spacing:.12em;font-weight:600}
 .how{list-style:none;margin:0;display:grid;gap:12px}
 .how li{display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;align-items:start;font-size:15px;line-height:1.4}
@@ -104,7 +112,7 @@ label{font-weight:600;font-size:14px;display:block;margin:18px 0 6px}
 .hud{position:absolute;left:max(12px,var(--sl));right:max(12px,var(--sr))}
 .ht{top:max(12px,var(--st));display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .tr{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end;position:relative}
-.qbtns{display:flex;gap:6px;pointer-events:auto}
+.qbtns{display:flex;gap:6px}.qbtns>*{pointer-events:auto}
 .chip{background:var(--paper);color:var(--ink);border-radius:14px;padding:8px 12px;font-size:14px;line-height:1.3;display:flex;gap:10px;align-items:center;box-shadow:0 6px 18px rgba(20,10,5,.18)}
 .chip span{display:block;color:var(--soft);font-size:13px}
 .clock{text-align:center;display:block;padding:4px 18px}
@@ -197,7 +205,7 @@ dialog::backdrop{background:rgba(20,10,5,.45)}
 .lbtns{display:grid;gap:10px}
 #leave3{color:#b3123f}
 .set{background:var(--paper);border-radius:20px;padding:24px;display:grid;gap:14px;box-shadow:0 18px 50px rgba(20,10,5,.35);max-height:calc(100dvh - 16px);overflow:auto;overscroll-behavior:contain}
-.set .done{position:sticky;bottom:0;box-shadow:0 -10px 14px var(--paper)}
+.set .done{position:sticky;bottom:0;box-shadow:0 -10px 14px var(--paper),0 22px 0 6px var(--paper)}
 .howsteps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 .howsteps li{background:var(--chip);border-radius:12px;padding:8px 10px;display:grid;gap:2px;font-size:14px}
 .howsteps kbd{font:600 12px/1.2 "Hind Vadodara",system-ui,sans-serif;background:var(--paper);border:1px solid var(--line);border-bottom-width:3px;border-radius:6px;padding:1px 6px}
@@ -215,7 +223,14 @@ dialog::backdrop{background:rgba(20,10,5,.45)}
 #toast{position:fixed;left:50%;bottom:calc(24px + var(--sb));transform:translateX(-50%);background:rgba(28,14,12,.86);color:#fff8ec;border-radius:12px;padding:10px 16px;font-weight:600;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:10;max-width:calc(100% - 32px);text-align:center}
 #toast.on{opacity:1}
 
+/* Wide but short windows (laptops, tablets on their side): home cards side by side, so nothing scrolls. */
+@media(min-width:880px) and (min-height:521px) and (max-height:899px){.home{width:min(880px,100%);grid-template-columns:minmax(0,440px) minmax(0,1fr);align-items:start}}
+@media(min-width:880px) and (max-height:760px){.result{width:min(900px,100%);grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);column-gap:24px;align-items:start}.result>div:first-child,#rwait,.rbtns{grid-column:1/-1}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Touch screens show the Pull/Dheel/Reel buttons: the controls card sits between the dial and the buttons, never under them. */
+@media(max-width:1099px) and (hover:none),(max-width:1099px) and (pointer:coarse){.hb{grid-template-columns:auto minmax(0,1fr) auto}.guide{justify-self:center;width:100%;max-width:600px}}
+@media(orientation:portrait) and (max-width:1099px) and (hover:none),(orientation:portrait) and (max-width:1099px) and (pointer:coarse){.hb{grid-template-columns:auto auto;justify-content:space-between}.guide{grid-column:1/-1;order:-1}}
 @media(max-width:900px){.lgrid{grid-template-columns:minmax(0,1fr)}.studio{grid-template-columns:minmax(0,160px) minmax(0,1fr)}}
+@media(max-width:480px){.lh .row .btn{flex:1 1 auto;min-height:40px;font-size:15px;padding:6px 12px}}
 @media(max-width:760px){.feed,.room{display:none}.roster{width:150px;top:80px}.roster li{font-size:13px}.ctrls button{width:68px;height:68px;font-size:17px}#breel{width:56px;height:56px;font-size:15px}#home{align-items:flex-end;padding-left:16px}.hb{grid-template-columns:auto auto;justify-content:space-between}.guide{grid-column:1/-1;order:-1}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.studio{grid-template-columns:minmax(0,1fr)}#preview{max-width:180px;position:static;justify-self:center}.clock b{font-size:24px}.wind{display:none}}
 @media(max-height:520px) and (orientation:landscape){
   .ht{top:max(6px,var(--st))}.hud{left:max(8px,var(--sl));right:max(8px,var(--sr))}.chip{padding:4px 9px;font-size:12px;border-radius:11px}.chip span{font-size:11px}
@@ -232,7 +247,21 @@ dialog::backdrop{background:rgba(20,10,5,.45)}
   .ctrls{gap:6px}.ctrls button{width:58px;height:58px;font-size:15px}#breel{width:46px;height:46px;font-size:12px}.ctrls small{font-size:9.5px}
   .banner{top:18%}.banner h2{font-size:44px}.count{font-size:90px;top:22%}
   .screen{padding:max(8px,var(--st)) max(8px,var(--sr)) max(8px,var(--sb)) max(8px,var(--sl))}.lobby,.result{gap:10px;padding:14px 18px 0}.lf,.rbtns{padding-bottom:10px}.code{font-size:34px}.lobby .btn,.result .btn{min-height:40px;font-size:15px;padding:6px 14px}.slots li{min-height:46px;padding:3px 10px}.slots canvas{width:32px;height:38px}.lgrid{grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:16px}.studio{grid-template-columns:minmax(0,130px) minmax(0,1fr)}#preview{max-width:130px}.home .card{padding:16px 18px}.how{display:none}
+  .guide{grid-column:auto;order:0}
+  .home{width:min(640px,100%)}.home h1{font-size:36px}
+  #homeCard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"head form" "foot form";grid-template-rows:auto 1fr;column-gap:22px}
+  .hhead{grid-area:head}.homef{grid-area:form}.hfoot{grid-area:foot;align-self:end}.homef>label:first-child{margin-top:4px}
+  .result{width:min(860px,100%);grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);column-gap:18px;align-items:start}.result>div:first-child,#rwait,.rbtns{grid-column:1/-1}.result h2{font-size:28px}
+  .podium{gap:4px}.podium li{grid-template-columns:20px 28px minmax(0,1fr) auto;gap:8px}.podium canvas{width:28px;height:34px}.podium li>b{font-size:17px}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.stats div{padding:8px 10px;font-size:12.5px}.stats b{font-size:22px}
 }
-@media(orientation:portrait) and (max-width:700px){body.play #rotate{display:grid;position:absolute;left:12px;right:12px;top:45%;place-items:center;pointer-events:auto}body.play #rotate.gone{display:none}.firki{padding:6px 8px;gap:6px}.firki span{display:none}.firki svg{width:34px;height:34px}.firki b{font-size:18px}#rotate p{background:var(--paper);border-radius:14px;padding:10px 16px;font-weight:600;box-shadow:0 6px 18px rgba(20,10,5,.2)}}
+@media(max-height:520px) and (orientation:landscape) and (max-width:759px){
+  .lgrid{grid-template-columns:minmax(0,270px) minmax(0,1fr)}.studio{grid-template-columns:minmax(0,1fr)}#preview{max-width:110px;justify-self:center;position:static}.tabs button{padding:4px 10px}
+  .firki span{display:none}
+}
+@media(orientation:portrait) and (max-width:700px){body.play #rotate{display:grid;position:absolute;left:12px;right:12px;top:45%;place-items:center;pointer-events:auto}body.play #rotate.gone{display:none}.firki{padding:6px 8px;gap:6px}.firki span{display:none}.firki svg{width:34px;height:34px}.firki b{font-size:18px}#rotate p{background:var(--paper);border-radius:14px;padding:10px 16px;font-weight:600;box-shadow:0 6px 18px rgba(20,10,5,.2)}
+  .shouts{width:min(340px,calc(100vw - 24px - var(--sl) - var(--sr)))}
+  .ht .clock{flex:none;max-width:136px}.qbtns{flex-wrap:wrap;justify-content:flex-end;gap:4px}.qbtns .iconbtn{width:38px;height:38px;flex:none}.qbtns .iconbtn svg{width:20px;height:20px}
+  .pech{left:auto;right:max(12px,var(--sr));transform:none;top:104px;width:min(300px,calc(100% - 186px))}}
 @media(prefers-reduced-motion:reduce){.banner.show{animation:fadeonly 2.8s linear}.count.tick{animation:fadeonly .9s linear}#warrow{transition:none}.feed li{animation:none}}
 @keyframes fadeonly{0%{opacity:0}10%,80%{opacity:1}100%{opacity:0}}

@@ -1,3 +1,6 @@
 node_modules/
 .wrangler/
 .dev.vars
+
+# Brag video output and its working files (large, generated)
+brag-output/

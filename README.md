@@ -3,8 +3,83 @@
 A multiplayer kite-fighting game set on the rooftops of old Ahmedabad during Uttarayan.
 Make a room, share the code, and cut your friends' kites.
 
+**Play it here: [kite-battle.kaipoche.workers.dev](https://kite-battle.kaipoche.workers.dev)**
+
+![A battle at sunset: six kites over the rooftops of old Ahmedabad, with the players, the wind and the latest cuts on screen](docs/screenshots/battle.webp)
+
 It runs entirely on **Cloudflare's free plan**: one Worker serves the game files, and each
 room is a Durable Object (a tiny server that holds the players' connections and runs the game).
+No sign-up, no install. It works in any modern browser on a computer, phone or tablet.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Home screen with the name box, Create a room and Join](docs/screenshots/home.webp) | ![Lobby with six kites on the terrace and the kite designer](docs/screenshots/lobby.webp) |
+| **Home.** Type your name, make a room or join one with its 4-letter code. | **Lobby.** Invite friends, add bots and design your patang. |
+| ![Practice time with the controls card at the bottom](docs/screenshots/practice.webp) | ![Round results with the ranking and your stats](docs/screenshots/result.webp) |
+| **Practice.** 25 seconds to try the controls before strings can cut. | **Results.** Who cut the most kites, plus your own numbers. |
+
+### On phones
+
+Phones play sideways, with big Pull, Dheel and Reel buttons under your thumbs.
+
+![A battle on a phone held sideways, just after a kite was cut ("Lapet!")](docs/screenshots/phone-battle.webp)
+
+<p align="center">
+  <img src="docs/screenshots/phone-home.webp" alt="Home screen on a phone" width="30%">
+  &nbsp;
+  <img src="docs/screenshots/phone-lobby.webp" alt="Lobby on a phone" width="30%">
+  &nbsp;
+  <img src="docs/screenshots/phone-result.webp" alt="Results on a phone" width="30%">
+</p>
+
+## Features
+
+- **Up to 6 kites in a room.** Anyone who joins a full room watches and gets the next free kite
+  (up to 10 watchers). A bot steps aside for a person.
+- **Bots** at Easy, Normal or Hard, so you can play alone or fill empty roofs.
+- **Your own patang:** ready-made kites, designs and colours. The tail, paper and manja you pick
+  change how the kite flies, sounds and cuts (see below).
+- **Pech:** when two strings cross they saw at each other, and two bars show how much strength
+  each string has left.
+- **Wind that changes:** gentle shifts in strength and direction, announced before they arrive.
+- **Four skies:** morning, afternoon, sunset and night. Rounds of 2, 3 or 5 minutes.
+- **Sound made from the live physics:** a tight string sings higher, a far kite sounds softer.
+  Recorded sounds can replace the generated ones (see `public/sounds/README.txt`).
+- **Quick shouts** from your roof, with a Gujarati line each (keys 1 to 6, or the speech button).
+- **Comes back if you drop:** reload or lose the connection and you return as the same kite
+  for up to 60 seconds. The phone's back gesture asks before leaving.
+- **Share result:** makes a picture of the round to send on WhatsApp.
+- **Installs like an app** on phones (Install button, or Add to Home Screen on iPhone). Full
+  screen during battles, and vibration on phones that support it. Sound, music and vibration
+  can each be turned off in Settings.
+
+## How to play
+
+Aim your kite's nose, pull to make it shoot that way, let string out to fly far, and reel in to
+come back. Cross a rival's string and pull hard (or let out fast): the faster string cuts.
+Most cuts when the time runs out wins. A cut kite comes back after a few seconds.
+
+| Steer with | Aim | Pull | Let out (dheel) | Reel in |
+|---|---|---|---|---|
+| Mouse | Move the mouse | Hold left click | Right click or scroll down | Scroll up |
+| Touch | Touch the sky | Keep touching | Hold **Dheel** | Hold **Reel** |
+| Keyboard | ← → or A D | Space or ↑ | ↓ or S | R |
+| Phone tilt | Tilt the phone | Touch the sky | Hold **Dheel** | Hold **Reel** |
+| Gamepad | Left stick | RT or A | LT or B | RB |
+
+The game picks the right controls on its own; you can also choose one in Settings, along with
+**Easy aim** (point and the nose turns there) or **Classic** (wait for the spin, then pull).
+**Esc** opens the leave window, where the host can also end the round for everyone.
+
+### Your kite
+
+| Choice | Options | What it changes |
+|---|---|---|
+| Paper | Tissue paper, Kite paper, Plastic | Light and twitchy, all-rounder, or heavy and steady. Each sounds different. |
+| Tail | No tail, Fudi, Two ribbons, Long tail | More tail is steadier in the wind but slower to turn. |
+| Manja | Surti, Bareilly, Saada dori | Sharp and fast-cutting, balanced and tough, or plain cotton that is hard to cut. |
 
 ## Play it on your computer
 
@@ -26,17 +101,6 @@ npm run dev -- --ip 0.0.0.0
 Then open `http://<this computer's IP>:8787` on the phone. Phone tilt, "Share invite", the
 install button and keeping the screen awake only work once the game is online, because browsers
 only allow them on https pages.
-
-## What's in a room
-
-- Up to 6 kites. Anyone who joins a full room watches and gets the next free kite (up to 10 watchers).
-  A bot steps aside for a person.
-- Quick shouts from your roof: the speech button or keys 1 to 6.
-- Bots: Easy, Normal or Hard (the host picks in the lobby).
-- If your connection drops or you reload, you come back as the same kite for up to 60 seconds.
-  The phone's back gesture asks before leaving.
-- "Share result" makes a picture of the round to send on WhatsApp.
-- On phones it can be installed like an app (Install button, or Add to Home Screen on iPhone).
 
 ## Put it online for free
 
@@ -83,6 +147,12 @@ npm test
 This runs full rooms in Node: players, bots, warm-up, a 2-minute battle, reconnecting, a second
 tab, watchers, shouts, odd or hostile messages, flooding, timeouts and tie-breaking.
 
+## Built with
+
+- Plain JavaScript, HTML and CSS: no framework and no build step.
+- Canvas 2D for the city, sky and kites; the Web Audio API for every sound.
+- Cloudflare Workers, Durable Objects and plain WebSockets for the rooms.
+
 ## Project layout
 
 | Path | What it is |
@@ -94,7 +164,9 @@ tab, watchers, shouts, odd or hostile messages, flooding, timeouts and tie-break
 | `public/js/scene.js` | Ahmedabad rooftops, sky and kite drawing |
 | `public/js/audio.js` | Kite, wind, pech, shout and crowd sounds made in the browser |
 | `public/sw.js`, `public/manifest.webmanifest`, `public/icons/` | Install-as-app support |
+| `public/robots.txt`, `public/sitemap.xml`, `public/og-image.jpg` | Search engines and link previews (the page's title, description and structured data are in `public/index.html`) |
 | `public/sounds/` | Optional recorded sounds that replace the generated ones (see its README) |
+| `docs/screenshots/` | The pictures in this README (not deployed) |
 | `mockup.html` | The original single-file design mockup (not deployed) |
 
 ## How the game stays fair and smooth
@@ -103,3 +175,7 @@ tab, watchers, shouts, odd or hostile messages, flooding, timeouts and tie-break
 - Your browser runs the same physics code to move your own kite instantly, then quietly
   matches the server. In tests over a 180 ms connection the correction stayed under 1 pixel.
 - Other players' kites are shown about 80 ms in the past and slide smoothly between updates.
+
+## Made by
+
+Mahir Patel · [GitHub](https://github.com/MahirPatel/) · [LinkedIn](https://www.linkedin.com/in/mahirnpatel/) · [Profile](https://mahirpatel.github.io/mahir-patel/)

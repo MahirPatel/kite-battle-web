@@ -1,0 +1,7 @@
+# Kai Po Che! Everything is open to search engines except the game's live connections.
+User-agent: *
+Allow: /
+Disallow: /ws
+Disallow: /healthz
+
+Sitemap: https://kite-battle.kaipoche.workers.dev/sitemap.xml

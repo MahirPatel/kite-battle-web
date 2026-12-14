@@ -3,8 +3,72 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kai Po Che! Rooftop kite battles</title>
-<meta name="description" content="Multiplayer kite fighting over the rooftops of old Ahmedabad. Make a room, invite friends, cut their patang.">
+<title>Kai Po Che! Free Online Kite Fighting Game for Uttarayan</title>
+<meta name="description" content="Free multiplayer kite fighting game for Uttarayan and Makar Sankranti. Cut your friends' patang over old Ahmedabad's rooftops. No download, no sign-up.">
+<meta name="keywords" content="kite fighting game, kite game online, patang game, Uttarayan game, Makar Sankranti kite game, multiplayer kite game, Kai Po Che, manja, pech, Ahmedabad kite festival, browser game">
+<meta name="author" content="Mahir Patel">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<!-- One address for search engines: invite links (?room=ABCD) are the same page. -->
+<link rel="canonical" href="https://kite-battle.kaipoche.workers.dev/">
+<!-- Link previews (WhatsApp invites, LinkedIn, X, Facebook) -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kai Po Che!">
+<meta property="og:url" content="https://kite-battle.kaipoche.workers.dev/">
+<meta property="og:title" content="Kai Po Che! Rooftop kite battles with friends">
+<meta property="og:description" content="Make a room, send the 4-letter code, and cut their patang over the rooftops of old Ahmedabad. Free, no sign-up, plays on phones.">
+<meta property="og:image" content="https://kite-battle.kaipoche.workers.dev/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:alt" content="A kite battle at sunset over old Ahmedabad, with the game's Kai Po Che! banner after a cut">
+<meta property="og:locale" content="en_IN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Kai Po Che! Rooftop kite battles with friends">
+<meta name="twitter:description" content="Make a room, send the 4-letter code, and cut their patang over the rooftops of old Ahmedabad. Free, no sign-up, plays on phones.">
+<meta name="twitter:image" content="https://kite-battle.kaipoche.workers.dev/og-image.jpg">
+<meta name="twitter:image:alt" content="A kite battle at sunset over old Ahmedabad, with the game's Kai Po Che! banner after a cut">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://kite-battle.kaipoche.workers.dev/#site",
+      "name": "Kai Po Che!",
+      "alternateName": ["Kai Po Che", "કાઈ પો છે!"],
+      "url": "https://kite-battle.kaipoche.workers.dev/",
+      "inLanguage": "en"
+    },
+    {
+      "@type": "VideoGame",
+      "@id": "https://kite-battle.kaipoche.workers.dev/#game",
+      "name": "Kai Po Che!",
+      "alternateName": ["Kai Po Che", "કાઈ પો છે!"],
+      "url": "https://kite-battle.kaipoche.workers.dev/",
+      "description": "A free multiplayer kite fighting game set on the rooftops of old Ahmedabad during Uttarayan (Makar Sankranti). Make a room, invite friends with a 4-letter code or add bots, design your patang, and cut the other kites by crossing strings.",
+      "image": "https://kite-battle.kaipoche.workers.dev/og-image.jpg",
+      "genre": ["Kite fighting", "Multiplayer", "Casual"],
+      "keywords": "kite fighting game, patang game, Uttarayan, Makar Sankranti, manja, pech, kite festival, Ahmedabad",
+      "gamePlatform": ["Web browser", "Android", "iOS", "Windows", "macOS", "Linux"],
+      "applicationCategory": "GameApplication",
+      "operatingSystem": "Any (plays in a web browser)",
+      "playMode": ["MultiPlayer", "SinglePlayer"],
+      "numberOfPlayers": { "@type": "QuantitativeValue", "minValue": 1, "maxValue": 6 },
+      "gameLocation": { "@type": "Place", "name": "Old city of Ahmedabad, Gujarat, India" },
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" },
+      "inLanguage": "en",
+      "isPartOf": { "@id": "https://kite-battle.kaipoche.workers.dev/#site" },
+      "author": {
+        "@type": "Person",
+        "name": "Mahir Patel",
+        "url": "https://mahirpatel.github.io/mahir-patel/",
+        "sameAs": ["https://github.com/MahirPatel/", "https://www.linkedin.com/in/mahirnpatel/"]
+      }
+    }
+  ]
+}
+</script>
 <meta name="theme-color" content="#e5266e">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -25,10 +89,12 @@
 <section id="home" class="screen">
   <div class="home">
     <div class="card" id="homeCard">
-      <p class="guj">કાઈ પો છે!</p>
-      <h1>Kai Po Che!</h1>
-      <p class="lede">Rooftop kite battles over old Ahmedabad. Make a room, send the code to friends, and cut their patang before they cut yours.</p>
-      <p class="invite" id="invite" hidden></p>
+      <div class="hhead">
+        <p class="guj">કાઈ પો છે!</p>
+        <h1>Kai Po Che!</h1>
+        <p class="lede">Rooftop kite battles over old Ahmedabad. Make a room, send the code to friends, and cut their patang before they cut yours.</p>
+        <p class="invite" id="invite" hidden></p>
+      </div>
       <form class="homef" id="homeForm">
         <label for="nick">Your name</label>
         <input id="nick" maxlength="14" autocomplete="nickname" placeholder="Your name" enterkeyhint="go">
@@ -37,13 +103,16 @@
           <input id="code" placeholder="Room code" maxlength="4" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
           <button type="submit" class="btn sec" id="join" data-label="Join">Join</button>
         </div>
+        <p class="err" id="homeErr" role="alert"></p>
       </form>
-      <p class="err" id="homeErr" role="alert"></p>
-      <div class="row homex">
-        <button type="button" class="btn ghost" data-open="how">How to play</button>
-        <button type="button" class="btn ghost" id="install" hidden>Install the game</button>
+      <div class="hfoot">
+        <div class="row homex">
+          <button type="button" class="btn ghost" data-open="how">How to play</button>
+          <button type="button" class="btn ghost" id="install" hidden>Install the game</button>
+        </div>
+        <p class="muted small tip" id="iosTip" hidden>On iPhone: tap Share, then <b>Add to Home Screen</b> to play full screen.</p>
+        <p class="credit">Made by Mahir Patel · <a href="https://github.com/MahirPatel/" target="_blank" rel="noopener">GitHub</a> · <a href="https://www.linkedin.com/in/mahirnpatel/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://mahirpatel.github.io/mahir-patel/" target="_blank" rel="noopener">Profile</a></p>
       </div>
-      <p class="muted small tip" id="iosTip" hidden>On iPhone: tap Share, then <b>Add to Home Screen</b> to play full screen.</p>
     </div>
     <ul class="card how">
       <li><svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="9"/><circle cx="14" cy="14" r="2"/><path d="M14 2v5M14 21v5M2 14h5M21 14h5"/></svg><span><b>Aim the nose</b>Mouse, finger, arrow keys, phone tilt or a gamepad.</span></li>
