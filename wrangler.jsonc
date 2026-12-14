@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kai-po-che",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  // Game files (HTML, CSS, JS, sounds) served straight from Cloudflare's edge.
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  // One Durable Object per room. SQLite-backed classes are the ones allowed on the free plan.
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "KiteRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KiteRoom"] }],
+  "observability": { "enabled": true }
+}

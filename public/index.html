@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kai Po Che! Rooftop kite battles</title>
+<meta name="description" content="Multiplayer kite fighting over the rooftops of old Ahmedabad. Make a room, invite friends, cut their patang.">
+<meta name="theme-color" content="#e5266e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kai Po Che">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhai+2:wght@600;700;800&family=Hind+Vadodara:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/game.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<canvas id="sky" aria-label="Rooftop kite battle over the old city of Ahmedabad"></canvas>
+
+<section id="home" class="screen">
+  <div class="home">
+    <div class="card" id="homeCard">
+      <p class="guj">કાઈ પો છે!</p>
+      <h1>Kai Po Che!</h1>
+      <p class="lede">Rooftop kite battles over old Ahmedabad. Make a room, send the code to friends, and cut their patang before they cut yours.</p>
+      <p class="invite" id="invite" hidden></p>
+      <form class="homef" id="homeForm">
+        <label for="nick">Your name</label>
+        <input id="nick" maxlength="14" autocomplete="nickname" placeholder="Your name" enterkeyhint="go">
+        <button type="button" class="btn pri wide" id="create" data-label="Create a room">Create a room</button>
+        <div class="join">
+          <input id="code" placeholder="Room code" maxlength="4" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+          <button type="submit" class="btn sec" id="join" data-label="Join">Join</button>
+        </div>
+      </form>
+      <p class="err" id="homeErr" role="alert"></p>
+      <div class="row homex">
+        <button type="button" class="btn ghost" data-open="how">How to play</button>
+        <button type="button" class="btn ghost" id="install" hidden>Install the game</button>
+      </div>
+      <p class="muted small tip" id="iosTip" hidden>On iPhone: tap Share, then <b>Add to Home Screen</b> to play full screen.</p>
+    </div>
+    <ul class="card how">
+      <li><svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="9"/><circle cx="14" cy="14" r="2"/><path d="M14 2v5M14 21v5M2 14h5M21 14h5"/></svg><span><b>Aim the nose</b>Mouse, finger, arrow keys, phone tilt or a gamepad.</span></li>
+      <li><svg viewBox="0 0 28 28"><path d="M8 8l5-5 5 5-5 5z"/><path d="M15 11l8 8M23 13v6h-6"/></svg><span><b>Hold to pull</b>The kite shoots wherever its nose points.</span></li>
+      <li><svg viewBox="0 0 28 28"><circle cx="9" cy="19" r="6"/><circle cx="9" cy="19" r="2"/><path d="M13 15L24 4"/></svg><span><b>Dheel and reel</b>Let out string to fly far, reel in to come back.</span></li>
+      <li><svg viewBox="0 0 28 28"><path d="M3 22L25 6M3 6l22 16"/><circle cx="14" cy="14" r="2.5"/></svg><span><b>Cross strings to cut</b>Pull harder or feed faster than your rival. Sharper manja wins.</span></li>
+    </ul>
+  </div>
+  <button class="iconbtn corner" data-open="settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
+</section>
+
+<section id="lobby" class="screen">
+  <div class="card lobby">
+    <div class="lh">
+      <div><p class="muted">Room code</p><h2 class="code" id="lcode">----</h2></div>
+      <div class="row">
+        <button class="btn sec" id="share" hidden>Share invite</button>
+        <button class="btn sec" id="copy">Copy invite link</button>
+        <a class="btn wa" id="wa" target="_blank" rel="noopener">Share on WhatsApp</a>
+        <button class="btn ghost" data-open="how">How to play</button>
+        <button class="btn ghost" data-open="settings">Settings</button>
+        <button class="btn ghost" id="leave">Leave</button>
+      </div>
+    </div>
+    <div class="lgrid">
+      <div>
+        <h3 id="slotsH">On the terrace</h3>
+        <ul class="slots" id="slots"></ul>
+        <p class="muted small" id="watchers" hidden></p>
+        <button class="btn ghost wide" id="addbot">Add a bot</button>
+        <h3 class="mt">Room</h3>
+        <p class="muted small" id="hostNote"></p>
+        <p class="lbl">Round length</p>
+        <div class="seg" id="rounds"></div>
+        <p class="lbl">Bots</p>
+        <div class="seg" id="lvls"></div>
+        <p class="lbl">Sky</p>
+        <div class="seg" id="tods"></div>
+      </div>
+      <div>
+        <h3>Your patang</h3>
+        <div class="studio">
+          <canvas id="preview" width="300" height="360" aria-label="Preview of your kite"></canvas>
+          <div class="tabsw">
+            <div class="tabs" role="tablist" aria-label="Customise your kite">
+              <button role="tab" data-tab="look" aria-selected="true" aria-controls="tab-look" tabindex="0">Look</button><button role="tab" data-tab="tail" aria-selected="false" aria-controls="tab-tail" tabindex="-1">Tail</button><button role="tab" data-tab="paper" aria-selected="false" aria-controls="tab-paper" tabindex="-1">Paper</button><button role="tab" data-tab="manja" aria-selected="false" aria-controls="tab-manja" tabindex="-1">Manja</button>
+            </div>
+            <div class="tabp" id="tab-look" role="tabpanel">
+              <p class="lbl">Ready-made</p><div class="kites" id="presets"></div>
+              <p class="lbl">Design</p><div class="kites" id="pats"></div>
+              <p class="lbl">Main colour</p><div class="sw" data-ci="0"></div>
+              <p class="lbl">Design colour</p><div class="sw" data-ci="1"></div>
+              <p class="lbl">Edge and fudi colour</p><div class="sw" data-ci="2"></div>
+            </div>
+            <div class="tabp" id="tab-tail" role="tabpanel" hidden>
+              <p class="muted small">A tail changes how the kite flies.</p>
+              <div class="opts" id="tails"></div>
+              <p class="lbl">Tail colour</p><div class="sw" data-ci="3"></div>
+            </div>
+            <div class="tabp" id="tab-paper" role="tabpanel" hidden><div class="opts" id="papers"></div></div>
+            <div class="tabp" id="tab-manja" role="tabpanel" hidden><div class="opts" id="manjas"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="lf">
+      <span class="muted" id="lstatus"></span>
+      <button class="btn pri" id="start">Start battle</button>
+    </div>
+  </div>
+</section>
+
+<section id="game" class="screen">
+  <div class="hud ht">
+    <div class="chip room"><div><b id="groom">Room</b><span id="gphase"></span></div></div>
+    <div class="chip clock"><b id="clock">0:00</b><span id="clockLbl"></span></div>
+    <div class="tr">
+      <div class="chip wind"><svg id="warrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h16M13 6l6 6-6 6"/></svg><div><b id="wkmh">14 km/h</b><span id="wlbl">Steady breeze</span></div></div>
+      <div class="qbtns">
+        <button class="iconbtn" id="qshout" aria-label="Shout" aria-expanded="false" title="Shout (keys 1 to 6)"><svg viewBox="0 0 24 24"><path d="M4 5h16v10H9l-4 4v-4H4z"/><path d="M8 9h8M8 12h5"/></svg></button>
+        <button class="iconbtn" id="qsound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="on" d="M16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/><path class="off" d="M16 9l5 6M21 9l-5 6"/></svg></button>
+        <button class="iconbtn" id="qvib" aria-label="Vibration"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="18" rx="2"/><path class="on" d="M4 8v8M20 8v8"/><path class="off" d="M3 3l18 18"/></svg></button>
+        <button class="iconbtn" id="qfull" aria-label="Full screen" hidden><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        <button class="iconbtn" data-open="how" aria-label="How to play"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-1 .7-1.5 1.2-1.5 2.5M12 17h.01"/></svg></button>
+        <button class="iconbtn" data-open="settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
+        <button class="iconbtn" id="qleave" aria-label="Leave the game" title="Leave (Esc)"><svg viewBox="0 0 24 24"><path d="M14 4H6a1 1 0 00-1 1v14a1 1 0 001 1h8"/><path d="M10 12h10M17 8.5l3.5 3.5-3.5 3.5"/></svg></button>
+      </div>
+      <div class="shouts" id="shouts" hidden></div>
+    </div>
+  </div>
+  <ul class="roster" id="roster"></ul>
+  <ul class="feed" id="feed"></ul>
+  <div class="chip pech" id="pech" hidden>
+    <div class="top"><span id="pwho">Pech</span><span id="ptime">0.0 s</span></div>
+    <div class="pv"><span>You</span><i><b id="pa" style="background:var(--rani)"></b></i><span id="pbn">Rival</span><i><b id="pb" style="background:var(--gold)"></b></i></div>
+  </div>
+  <div class="banner" id="banner"></div>
+  <div class="count" id="count" aria-live="assertive"></div>
+  <div class="hud hb">
+    <div class="chip firki">
+      <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="22" fill="none" stroke="var(--line)" stroke-width="6"/><circle id="ring" cx="26" cy="26" r="22" fill="none" stroke="var(--rani)" stroke-width="6" stroke-linecap="round" stroke-dasharray="138.2" transform="rotate(-90 26 26)"/><circle cx="26" cy="26" r="9" fill="#d3b07a"/></svg>
+      <div><b id="lout">0 m</b><span id="lmax"></span></div>
+    </div>
+    <div class="chip guide" id="guide">
+      <p class="gt" id="gtitle"></p>
+      <ul class="steps" id="steps"></ul>
+      <p id="hint"></p>
+    </div>
+    <div class="chip watchchip" id="watchchip">You're watching. You get the next free kite.</div>
+    <div class="ctrls"><button id="breel" aria-label="Reel in string">Reel<small>lapet</small></button><button id="bdheel" aria-label="Dheel, let out string">Dheel<small>let out</small></button><button id="bpull" aria-label="Pull string">Pull<small>kheench</small></button></div>
+  </div>
+  <div id="rotate"><p>Turn your phone sideways for a bigger sky.</p></div>
+</section>
+
+<section id="result" class="screen">
+  <div class="card result">
+    <div><p class="muted" id="rsub">Round over</p><h2 id="rtitle"></h2><p class="muted small" id="rwhy"></p></div>
+    <ul class="podium" id="podium"></ul>
+    <div class="stats" id="stats"></div>
+    <p class="muted" id="rwait"></p>
+    <div class="row rbtns"><button class="btn pri" id="again">Play again</button><button class="btn sec" id="tolobby">Back to lobby</button><button class="btn ghost" id="shareRes">Share result</button><button class="btn ghost" id="leave2">Leave room</button></div>
+  </div>
+</section>
+
+<dialog id="settings" aria-labelledby="setH">
+  <form method="dialog" class="set">
+    <h2 id="setH">Settings</h2>
+    <div class="srow"><div><b>Sound</b><span class="muted">Kites, wind and shouts</span></div><button type="button" class="tog" role="switch" id="sSound" aria-checked="true" aria-label="Sound"></button></div>
+    <div class="srow"><label for="sVol"><b>Volume</b></label><input type="range" id="sVol" min="0" max="100"></div>
+    <div class="srow"><div><b>Music</b><span class="muted">The dhol beat in the background</span></div><button type="button" class="tog" role="switch" id="sMusic" aria-checked="true" aria-label="Music"></button></div>
+    <div class="srow"><div><b>Vibration</b><span class="muted" id="vibNote">Buzz on a pull, in a pech and when a kite is cut</span></div><button type="button" class="tog" role="switch" id="sVib" aria-checked="true" aria-label="Vibration"></button></div>
+    <div class="srow" id="fullRow"><div><b>Full screen on phones</b><span class="muted">Hide the browser bars when a game starts</span></div><button type="button" class="tog" role="switch" id="sFull" aria-checked="true" aria-label="Full screen on phones"></button></div>
+    <div class="srow col"><b>Flying style</b><div class="seg" id="styles"><button type="button" data-sty="easy">Easy aim</button><button type="button" data-sty="classic">Classic</button></div><p class="muted small" id="sdesc"></p></div>
+    <div class="srow col"><b>Steer with</b><div class="seg" id="ctls"><button type="button" data-ctl="auto">Automatic</button><button type="button" data-ctl="mouse">Mouse or touch</button><button type="button" data-ctl="keys">Keyboard</button><button type="button" data-ctl="tilt">Tilt phone</button><button type="button" data-ctl="pad">Gamepad</button></div></div>
+    <div class="srow"><div><b>Controls card</b><span class="muted">Keep the small controls reminder on screen during battles</span></div><button type="button" class="tog" role="switch" id="sCard" aria-checked="true" aria-label="Controls card"></button></div>
+    <button class="btn pri done" value="close">Done</button>
+  </form>
+</dialog>
+<dialog id="howDlg" aria-labelledby="howH">
+  <form method="dialog" class="set">
+    <h2 id="howH">How to play</h2>
+    <ul class="howsteps" id="howSteps"></ul>
+    <div class="hownote">
+      <p><b>Pech: crossing strings.</b> When two strings cross in the battle they saw at each other. The two bars show how much strength each string has left. Keep pulling (or let out fast) to cut quicker. Sharp Surti manja cuts fastest, thick saada dori lasts longest.</p>
+      <p><b>Winning.</b> Most cuts when the time runs out wins. A cut kite comes back after a few seconds.</p>
+      <p><b>Shouts.</b> Tap the speech button (or keys 1 to 6) to shout from your roof.</p>
+    </div>
+    <div class="srow"><div><b>Controls card</b><span class="muted">Show the small controls reminder during battles</span></div><button type="button" class="tog" role="switch" id="sCard2" aria-checked="true" aria-label="Controls card"></button></div>
+    <button class="btn pri done" value="close">Got it</button>
+  </form>
+</dialog>
+<dialog id="leaveDlg" aria-labelledby="leaveH">
+  <form method="dialog" class="set">
+    <h2 id="leaveH">Leave the game?</h2>
+    <p class="muted" id="leaveMsg"></p>
+    <div class="lbtns">
+      <button class="btn pri" value="close" id="stay" autofocus>Keep flying</button>
+      <button type="button" class="btn ghost" id="endround" hidden>End the round for everyone</button>
+      <button type="button" class="btn ghost" id="leave3">Leave room</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
