@@ -1,4 +1,5 @@
 // Game constants shared by the browser and the Cloudflare room server.
+import { isRude } from './names.js';
 
 // Fixed world, the same for every player whatever their screen size.
 // x runs 0..W, the sky top is TOP, rooftops sit around y = 780..810.
@@ -11,6 +12,15 @@ export const DT = 1 / HZ;
 export const SNAP_EVERY = 3;         // server sends a snapshot every 3 steps (20 per second)
 export const MAX_KITES = 6;
 export const WARMUP = 25;            // practice seconds before the battle
+export const QUICK_WARMUP = 3;        // when everyone has practised already, or the host picks a quick start
+export const FINAL = 30;             // last seconds of a battle: points double and the wind gets stronger
+export const FLOAT_S = 10;           // a cut kite drifts this long before it is lost
+export const GOLD_S = 14;            // the golden patang takes this long to cross the sky
+export const GOLD_GAP = [35, 50];    // seconds from one golden patang to the next
+export const CATCH_R = 30;           // a string this close to a floating kite ...
+export const CATCH_S = .4;           // ... for this long catches it
+export const CUTTER_WAIT = 1.5;       // seconds before whoever cut a kite may also catch it
+export const PTS = { cut: 1, revenge: 1, loot: 1, gold: 3 };
 export const ROUNDS = [120, 180, 300];
 export const RESPAWN = 3.5;
 export const SLOTS = [.08, .24, .40, .58, .74, .90];   // rooftop spots across the city
@@ -20,10 +30,10 @@ export const BOT_NAMES = ['Riya', 'Kabir', 'Dhruv', 'Meera', 'Jay', 'Isha', 'Arj
 export const TODS = ['morning', 'afternoon', 'sunset', 'night'];
 
 // Bumped whenever browser and server messages change. An older page is asked to reload.
-export const PROTO = 2;
+export const PROTO = 3;
 // WebSocket close codes the room uses. The page goes home on the "final" ones.
-export const CLOSE = { replaced: 4000, full: 4001, noHello: 4002, noRoom: 4004, idle: 4005, update: 4006, silent: 4008, left: 4009, flood: 1008 };
-export const FINAL_CLOSE = [4000, 4001, 4004, 4005, 4009, 1008];
+export const CLOSE = { replaced: 4000, full: 4001, noHello: 4002, noRoom: 4004, idle: 4005, update: 4006, silent: 4008, left: 4009, kicked: 4010, tooMany: 4011, flood: 1008 };
+export const FINAL_CLOSE = [4000, 4001, 4004, 4005, 4009, 4010, 4011, 1008];
 export const MAX_WATCHERS = 10;
 // Quick shouts players can send from their rooftop: [English, Gujarati].
 export const SHOUTS = [['Kai po che!', 'કાઈ પો છે!'], ['Lapet!', 'લપેટ!'], ['Dheel de!', 'ઢીલ દે!'], ['Kheench!', 'ખેંચ!'], ['Wah!', 'વાહ!'], ['Aavi ja!', 'આવી જા!']];
@@ -38,7 +48,7 @@ export const PAPER = [
 export const MAN = [
   { n: 'Surti manja', d: 'Glass-coated thread from Surat. Sharp, cuts fast, sings high.', sh: .86, st: .68, hm: 1.2 },
   { n: 'Bareilly manja', d: 'Thicker coat. Balanced, tough in a long pech.', sh: .74, st: .84, hm: 1 },
-  { n: 'Saada dori', d: 'Plain cotton. Hard to cut, rarely cuts others, hums low.', sh: .32, st: .96, hm: .8 }
+  { n: 'Saada dori', d: 'Plain cotton. The hardest to cut, but slow to cut others. Hums low.', sh: .45, st: 1.4, hm: .8 }
 ];
 
 // Tails change handling: more tail = steadier in the wind but slower to turn.
@@ -90,5 +100,5 @@ export function cleanProf(p) {
 
 export function cleanName(s) {
   const t = (typeof s === 'string' ? s : '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14);
-  return t || 'Player';
+  return !t || isRude(t) ? 'Player' : t;
 }

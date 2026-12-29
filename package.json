@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node test/room.test.js"
+    "test": "node test/flight.test.js && node test/room.test.js && node test/rules.test.js && node test/local.test.js && node test/safety.test.js"
   },
   "devDependencies": {
     "wrangler": "^4.173.1"

@@ -8,5 +8,12 @@
   // One Durable Object per room. SQLite-backed classes are the ones allowed on the free plan.
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "KiteRoom" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KiteRoom"] }],
+  // New rooms per minute: one visitor, and everyone behind one IP address (see mayCreate in src/worker.js).
+  // The ids only need to differ from other rate limiters in the same Cloudflare account. If a deploy ever refuses
+  // this block, delete it: the Worker then counts in its own memory, which is less exact.
+  "ratelimits": [
+    { "name": "CREATE_VISITOR", "namespace_id": "714001", "simple": { "limit": 5, "period": 60 } },
+    { "name": "CREATE_IP", "namespace_id": "714002", "simple": { "limit": 20, "period": 60 } }
+  ],
   "observability": { "enabled": true }
 }

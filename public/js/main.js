@@ -1,8 +1,10 @@
 // Kai Po Che! game client: screens, controls, networking and drawing.
 import * as C from './shared/config.js';
-import { ANCHORS, anchorAt, LMAX, LMIN, clamp, ad, TAU, newKite, spawnKite, stepKite, stepRope, ai, applyInput, packInput, unpackKite, windAt, windBase, windSign, verlet, segLen, cross } from './shared/sim.js';
+import { ANCHORS, anchorAt, SMAX, near, spare, ZMAX, clamp, ad, TAU, newKite, spawnKite, stepKite, stepRope, ai, applyInput, packInput, unpackKite, windAt, windSpeed, windAngle, windLean, verlet, segLen, cross } from './shared/sim.js';
 import { V, fitView, buildScene, setStands, updateScene, drawBack, drawNear, person, tag, kite, rope, ribbon, newTails, stepTails, mini, isNight, haze, rgba, rr } from './scene.js';
 import { audioInit, audioTick, setSound, setMusic, sfxThup, sfxSnap, sfxPop, sfxWindTurn, sfxShout, audioPause, audioResume, speechUnlock, cheer, shout, preview } from './audio.js';
+import { soloSocket } from './solo.js';
+import { createProgress, encodeChallenge, decodeChallenge } from './progress.js';
 
 const { W, N, HZ, DT, PAPER, MAN, TAILS, PATTERNS, PRESETS, PALETTE, PALETTE_NAMES, SLOT_COL, KURTA, ROUNDS, TODS, WARMUP, SHOUTS, BOT_LEVELS } = C;
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -23,6 +25,11 @@ function firstKite() { const pr = PRESETS[Math.random() * PRESETS.length | 0], p
 let prof = C.cleanProf(store.get('prof', null) || firstKite());
 prof.style = set.style;
 const saveSet = () => store.set('settings', set);
+const prog = createProgress(store);      // titles, badges, collection and daily challenge, kept on this device
+// A random id for this browser, so a host's "remove" sticks. It is made up here and says nothing about you.
+function devId() { let d = store.get('dev', ''); if (typeof d !== 'string' || !/^[a-z0-9]{16}$/.test(d)) { d = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => (b % 36).toString(36)).join(''); store.set('dev', d); } return d; }
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const GOLD = { c: ['#ffc21a', '#fff6c8', '#ff8a00'], p: 'star', tc: '#fff0a0' };
 const session = {
   get() { try { return JSON.parse(sessionStorage.getItem('kpc.session')); } catch (_) { return null; } },
   set(v) { try { if (v) sessionStorage.setItem('kpc.session', JSON.stringify(v)); else sessionStorage.removeItem('kpc.session'); } catch (_) {} }
@@ -34,9 +41,10 @@ const st = {
   scr: 'home', ws: null, code: '', you: 0, watch: false, inRoom: false, token: '', room: null, players: new Map(), views: new Map(),
   lastMsg: 0, pingAt: 0, dropAt: 0, rtts: [], visAt: 0, offW: [], jit: 0, prevK: null, alpha: 1, shoutAt: 0,
   pred: null, predReady: false, predTick: null, hist: [], eff: NEUTRAL, lastSend: 0, err: { x: 0, y: 0 },
-  snaps: [], off: null, rtt: .12, rttN: 0, wind: { v0: 56, v1: 56, t0: 0, t1: 0 }, pe: [], myPe: null,
+  snaps: [], off: null, rtt: .12, rttN: 0, wind: { v0: 68, v1: 68, a0: .6, a1: .6, t0: 0, t1: 0 }, pe: [], myPe: null,
   feed: [], t: 0, guide: {}, aimRef: null, shake: 0, fa: 0, closing: false, retry: 0, reconnecting: false, lastError: '',
-  count: 0, pechBuzz: 0, sparks: [], tod: '', demo: [], dTick: 0, dAcc: 0, hudT: 0, spool: 0
+  count: 0, pechBuzz: 0, sparks: [], tod: '', demo: [], dTick: 0, dAcc: 0, hudT: 0, spool: 0,
+  solo: false, fl: new Map(), final: false, beat: null, news: []
 };
 const inp = { mode: 'mouse', touchy: false, sx: null, sy: null, down: false, rdown: false, bp: false, bd: false, br: false, keys: {}, tilt: null, tiltSeen: false, tiltOn: false, tiltWait: false, wheel: 0, moved: 0, lastMove: 0, aimPt: null, gp: null, touches: new Map() };
 const cam = { x: 0, y: 0 };
@@ -53,7 +61,7 @@ const median = a => { const v = a.slice().sort((x, y) => x - y); return v[v.leng
 const nameOf = id => { const p = st.players.get(id); return !p ? 'Someone' : id === st.you ? 'You' : p.name; };
 // Server clock as seen from here, in seconds and in physics steps.
 const simT = () => st.off == null ? st.t : nowS() - st.off + st.rtt / 2;
-const windY = y => windAt(st.wind, simT(), y);
+const windV = y => windAt(st.wind, simT(), y);
 
 /* ---------- haptics ---------- */
 function buzz(p) {
@@ -64,15 +72,16 @@ function buzz(p) {
 }
 
 /* ---------- network ---------- */
-const LIMIT_MSG = "The game has used up today's free allowance. It opens again at 5:30 AM India time.";
+const LIMIT_MSG = "The game has used up today's free allowance. Rooms open again at 5:30 AM India time. Fly now still works: it runs on your own device.";
 function connect(opts) {
   if (st.ws) { const old = st.ws; st.ws = null; old.onclose = null; try { old.close(); } catch (_) {} }
+  st.solo = !!opts.solo;
   const u = new URL('/ws', location.href);
   u.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  if (opts.create) u.searchParams.set('create', '1'); else u.searchParams.set('room', opts.code);
-  let ws; try { ws = new WebSocket(u); } catch (_) { leaveToHome('Could not reach the game server.'); return; }
+  if (opts.create) { u.searchParams.set('create', '1'); u.searchParams.set('dev', devId()); } else u.searchParams.set('room', opts.code);
+  let ws; try { ws = opts.solo ? soloSocket() : new WebSocket(u); } catch (_) { leaveToHome('Could not reach the game server.'); return; }
   st.ws = ws; st.closing = false; st.lastError = ''; st.lastMsg = nowS();
-  ws.onopen = () => { st.lastMsg = nowS(); send({ t: 'hello', v: C.PROTO, name: myName(), prof, token: opts.token }); };
+  ws.onopen = () => { st.lastMsg = nowS(); send({ t: 'hello', v: C.PROTO, name: myName(), prof, token: opts.token, dev: devId() }); };
   ws.onmessage = e => { st.lastMsg = nowS(); let m; try { m = JSON.parse(e.data); } catch (_) { return; } onMsg(m); };
   ws.onclose = e => onClose(ws, e);
 }
@@ -83,6 +92,7 @@ function onClose(ws, e) {
   if (ws !== st.ws) return;
   st.ws = null;
   if (st.closing) return;
+  if (st.solo) { leaveToHome('The game stopped. Tap Fly now to start again.'); return; }
   if (e.code === C.CLOSE.update) { reloadForUpdate(); return; }
   if (C.FINAL_CLOSE.includes(e.code)) { leaveToHome(st.lastError || 'You left the room.'); return; }
   if (!st.token) { diagnose(); return; }                       // never got into a room
@@ -115,15 +125,16 @@ setInterval(() => {
   const t = nowS(), play = flying();
   if (ws.readyState === 0) { if (t - st.lastMsg > 8) dropConn(ws); return; }
   if (ws.readyState !== 1) return;
-  if (!document.hidden && t - st.lastMsg > (play ? 5 : 12)) { dropConn(ws); return; }
+  if (!st.solo && !document.hidden && t - st.lastMsg > (play ? 5 : 12)) { dropConn(ws); return; }
   if (t - st.pingAt >= (play ? 2 : 4)) { st.pingAt = t; send({ t: 'ping', c: t }); }
 }, 1000);
 function leaveToHome(msg) {
   st.closing = true;
   if (st.ws) { const ws = st.ws; ws.onclose = null; try { ws.close(1000); } catch (_) {} st.ws = null; }
   session.set(null);
-  Object.assign(st, { code: '', you: 0, watch: false, inRoom: false, token: '', room: null, pred: null, predReady: false, retry: 0, dropAt: 0, reconnecting: false, pe: [], myPe: null, sparks: [] });
-  st.players.clear(); st.views.clear();
+  Object.assign(st, { solo: false, final: false, beat: null, code: '', you: 0, watch: false, inRoom: false, token: '', room: null, pred: null, predReady: false, retry: 0, dropAt: 0, reconnecting: false, pe: [], myPe: null, sparks: [] });
+  st.players.clear(); st.views.clear(); st.fl.clear();
+  document.body.classList.remove('solo', 'final');
   closeDialogs(); keepAwake(false); setBusy(false);
   document.body.classList.remove('watch', 'pechon');
   history.replaceState(null, '', location.pathname);
@@ -137,11 +148,13 @@ function onMsg(m) {
     case 'welcome': {
       const rejoin = st.reconnecting;
       st.you = m.you; st.watch = !!m.watch; st.token = m.token; st.code = m.room.code; st.retry = 0; st.dropAt = 0;
-      session.set({ code: st.code, token: st.token });
+      if (!st.solo) session.set({ code: st.code, token: st.token });
+      document.body.classList.toggle('solo', st.solo);
+      const query = st.solo ? '' : '?room=' + st.code;
       if (!st.inRoom) {
         // An extra history step, so the phone's back gesture asks before leaving instead of quitting.
-        st.inRoom = true; history.replaceState(null, '', location.pathname + '?room=' + st.code);
-        history.pushState({ kpc: 1 }, '', location.pathname + '?room=' + st.code);
+        st.inRoom = true; history.replaceState(null, '', location.pathname + query);
+        history.pushState({ kpc: 1 }, '', location.pathname + query);
       }
       setBusy(false);
       if (m.note === 'seat') { toast('A kite is free. You are flying now!', 3500); buzz(40); }
@@ -152,11 +165,14 @@ function onMsg(m) {
       st.reconnecting = false;
       keepAwake(true);
       applyRoom(m.room, true);
+      if (st.solo && m.room.phase === 'lobby') soloStart();
       break;
     }
     case 'room': applyRoom(m.room, false); break;
     case 's': onSnap(m); break;
     case 'cut': onCut(m); break;
+    case 'loot': onLoot(m); break;
+    case 'final': onFinal(); break;
     case 'wind': onWind(m); break;
     case 'sh': onShout(m); break;
     case 'pong': {
@@ -181,6 +197,7 @@ function applyRoom(r, fresh) {
   document.body.classList.toggle('watch', st.watch);
   if (st.pred && me) st.pred.prof = me.prof;
   if (!fresh && prevHost && prevHost !== r.host && r.host === st.you) toast('You are the host now.', 3000);
+  st.final = !!r.final; document.body.classList.toggle('final', st.final);
   if (r.tod !== st.tod) setTod(r.tod);
   if (r.phase !== prev || fresh) onPhase(r.phase, prev, fresh);
   if (st.scr === 'lobby') renderLobby();
@@ -189,7 +206,9 @@ function applyRoom(r, fresh) {
 }
 function onPhase(ph, prev, fresh) {
   if (ph !== prev && $('#leaveDlg').open) $('#leaveDlg').close();      // its buttons belong to the old phase
+  if (ph === 'result' && prev === 'battle' && !fresh) roundDone();
   if (ph === 'lobby' || ph === 'result') {
+    st.fl.clear();
     st.pe = []; st.myPe = null; st.sparks = []; document.body.classList.remove('pechon');
     show(ph); return;
   }
@@ -198,20 +217,22 @@ function onPhase(ph, prev, fresh) {
   show('game');
   if (ph === 'warmup' && prev !== 'warmup') {
     st.guide = { aim: 0, pull: 0, let: 0, reel: 0 }; st.aimRef = null; st.count = 0;
-    if (!st.watch) banner('અભ્યાસ', 'Practice time', `${WARMUP} seconds to try the controls. Strings can't cut yet.`);
+    if (!st.watch && longWarm()) banner('અભ્યાસ', 'Practice time', `${st.room.warm} seconds to try the controls. Strings can't cut yet.`);
   }
   if (ph === 'battle' && prev === 'warmup') {
-    banner('પેચ!', 'Pech on!', 'Strings cut now. Most cuts wins.');
+    if (longWarm()) store.set('practised', true);
+    banner('પેચ!', 'Pech on!', st.beat ? `Beat ${st.beat.name}: ${points(st.beat.pts)}` : 'Cut kites, catch loose ones, score points.');
     feed('The battle is on. Cross a string and pull!'); buzz(90); cheer(.5);
     // Once you have tried every control, the card steps aside for the battle (the ? button brings help back).
     if (set.cardAuto && set.card && ['aim', 'pull', 'let', 'reel'].every(k => st.guide[k])) { set.card = false; saveSet(); applySettings(); toast('Controls card hidden. Tap ? for help any time.', 3200); }
   }
 }
+const longWarm = () => (st.room.warm ?? WARMUP) > 5;
 function startPlay() {
   const me = st.players.get(st.you);
   st.snaps = []; st.off = null; st.offW = []; st.jit = 0; st.predTick = null; st.predReady = false; st.prevK = null; st.hist = [{ k: -Infinity, m: NEUTRAL }];
   st.eff = { a: null, u: 0, f: -1 };   // forces the first controls to be sent, so the server never keeps old ones
-  st.err = { x: 0, y: 0 }; st.pe = []; st.myPe = null; st.sparks = []; st.feed = []; $('#feed').innerHTML = '';
+  st.err = { x: 0, y: 0 }; st.pe = []; st.myPe = null; st.sparks = []; st.feed = []; st.fl.clear(); $('#feed').innerHTML = '';
   st.pred = me ? newKite(me.id, me.slot, me.prof, me.fx) : null;
   for (const v of st.views.values()) Object.assign(v, { ready: false, free: null, cut: false, cutLife: null, lastLife: null });
 }
@@ -220,7 +241,7 @@ function ensureView(p) {
   let v = st.views.get(p.id);
   if (!v) {
     const a = standOf(p);
-    v = { id: p.id, a, x: a.hx, y: a.hy - 300, vx: 0, vy: 0, nose: -Math.PI / 2, om: 0, ten: .5, L: 500, pull: false, let: false, reel: false, inP: false, cut: false,
+    v = { id: p.id, a, x: a.hx, y: a.hy - 300, vx: 0, vy: 0, nose: -Math.PI / 2, om: 0, ten: .5, L: 500, z: 0, pull: false, let: false, reel: false, inP: false, cut: false,
       hp: 1, life: 0, lastLife: null, cutLife: null, rope: [], tails: [], free: null, sc: 1, df: 0, pulse: 0, wasPull: false, hy: a.hy, ready: false };
     st.views.set(p.id, v);
   }
@@ -240,14 +261,14 @@ function onSnap(m) {
   st.jit = st.jit * .9 + Math.max(0, sample - st.off) * .1;      // how late snapshots usually are
   const map = new Map(); for (const a of m.ks) { const s = unpackKite(a); map.set(s.id, s); }
   st.snaps.push({ k: K, map }); if (st.snaps.length > 40) st.snaps.shift();
-  st.pe = m.pe || [];
+  st.pe = m.pe || []; onFloat(m.fk || []);
   const mine = map.get(st.you);
   if (mine && st.pred) reconcile(K, mine);
 }
 // Your kite: take the server's word for where it was, then replay your newer controls on top.
 function reconcile(K, s) {
   const k = st.pred, bx = k.x, by = k.y, had = st.predReady && !k.cut, respawn = k.life !== s.life, pt = st.predTick;
-  Object.assign(k, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, nose: s.nose, phi: s.phi, om: s.om, L: s.L, ten: s.ten, was: s.was, inP: s.inP, cut: s.cut, hp: s.hp, life: s.life });
+  Object.assign(k, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, nose: s.nose, phi: s.phi, om: s.om, L: s.L, R: s.R, z: s.z, lo: s.lo, ten: s.ten, was: s.was, inP: s.inP, cut: s.cut, hp: s.hp, life: s.life });
   let i = st.hist.length - 1; while (i > 0 && st.hist[i].k > K) i--;
   if (i > 0) st.hist.splice(0, i);
   const ahead = clamp(Math.round((st.rtt + .25) * HZ) + 12, 45, 150);   // slow links run further ahead
@@ -310,7 +331,7 @@ function interpolate() {
     v.x = a.x + (b.x - a.x) * u + a.vx * ex; v.y = a.y + (b.y - a.y) * u + a.vy * ex;
     v.vx = a.vx + (b.vx - a.vx) * u; v.vy = a.vy + (b.vy - a.vy) * u;
     v.nose = a.nose + ad(b.nose, a.nose) * u; v.om = a.om + (b.om - a.om) * u;
-    v.L = a.L + (b.L - a.L) * u; v.ten = a.ten + (b.ten - a.ten) * u;
+    v.z = a.z + (b.z - a.z) * u; v.L = a.L + (b.L - a.L) * u; v.ten = a.ten + (b.ten - a.ten) * u;
     v.pull = f.pull; v.let = f.let; v.reel = f.reel; v.inP = f.inP; v.hp = f.hp; v.life = f.life; v.cut = f.cut;
     v.ready = true;
   }
@@ -323,26 +344,52 @@ function ownToView(dt) {
   const d = Math.exp(-dt * 9); st.err.x *= d; st.err.y *= d;
   // Blend between the last two physics steps so the kite glides on 90/120/144 Hz screens too.
   const p = st.prevK, a = st.alpha, x = p ? p.x + (k.x - p.x) * a : k.x, y = p ? p.y + (k.y - p.y) * a : k.y, nose = p ? p.nose + ad(k.nose, p.nose) * a : k.nose;
-  Object.assign(v, { x: x + st.err.x, y: y + st.err.y, vx: k.vx, vy: k.vy, nose, om: k.om, L: k.L, ten: k.ten, pull: k.pull, let: k.let, reel: k.reel, inP: k.inP, hp: k.hp, life: k.life, cut: k.cut, ready: true });
+  Object.assign(v, { x: x + st.err.x, y: y + st.err.y, vx: k.vx, vy: k.vy, nose, om: k.om, L: k.L, z: k.z, ten: k.ten, pull: k.pull, let: k.let, reel: k.reel, inP: k.inP, hp: k.hp, life: k.life, cut: k.cut, ready: true });
 }
 
 /* ---------- visual update of kites, strings and tails ---------- */
 function initRope(v) { v.rope = Array.from({ length: N }, (_, i) => { const f = i / (N - 1), x = v.a.hx + (v.x - v.a.hx) * f, y = v.hy + (v.y - v.hy) * f; return { x, y, px: x, py: y }; }); }
+// Size and haze of a kite: string gone into the distance matters most, height a little. Returns the size.
+function depth(v) {
+  const hf = clamp(((v.a ? v.a.roof : v.roof) - 110 - v.y) / 600, 0, 1), p = near(v.z || 0);
+  v.df = clamp((1 - p) * 1.35 + .1 * hf, 0, 1); return (1.25 - .14 * hf) * p;
+}
 function updView(v, dt, sgn, ref) {
   if (!v.ready) return;
-  if (v.lastLife !== v.life) { v.lastLife = v.life; initRope(v); v.tails = newTails(v.prof.tail, v.x, v.y); v.sc = 1.28 - .45 * v.df; }
+  if (v.lastLife !== v.life) { v.lastLife = v.life; initRope(v); v.tails = newTails(v.prof.tail, v.x, v.y); v.sc = depth(v); }
   const cut = v.cut || v.cutLife === v.life;
   v.hy += ((v.a.hy + (v.pull && !cut ? 8 : 0)) - v.hy) * Math.min(1, dt * 12);
-  const lf = (v.L - LMIN) / (LMAX - LMIN), hf = clamp((v.a.roof - 110 - v.y) / 600, 0, 1);
-  v.df = .65 * lf + .35 * hf; v.sc += ((1.28 - .45 * v.df) - v.sc) * Math.min(1, dt * 3);
+  v.sc += (depth(v) - v.sc) * Math.min(1, dt * 5);
   if (v.pull && !v.wasPull && !cut) { v.pulse = 1; if (!v.me) sfxThup(v, ref); }
   v.wasPull = v.pull; v.pulse = Math.max(0, v.pulse - dt * 3.5);
   verlet(v.rope, segLen(v.L), { x: v.a.hx, y: v.hy }, cut ? null : { x: v.x, y: v.y }, dt, 120, 20 * sgn);
   if (!cut) stepTails(v.tails, v.x, v.y, v.nose, v.sc, dt, sgn);
 }
+// Kites floating free: the server says where they are, so everyone races for the same one.
+function onFloat(list) {
+  const seen = new Set();
+  for (const [id, x, y, gold, owner, left] of list) {
+    seen.add(id); let f = st.fl.get(id);
+    if (!f) {
+      const v = !gold && st.views.get(owner), old = v && v.free, pr = v ? v.prof : C.DEFAULT_PROF;
+      if (old) { f = old; v.free = null; }
+      else f = { x, y, vx: 0, vy: 0, rot: 0, spin: gold ? .5 : 1.5, prof: gold ? { ...C.DEFAULT_PROF, paper: 1, tail: 3, look: GOLD } : pr, sc: 1, seg: 8, tails: newTails(gold ? 3 : pr.tail, x, y), trail: Array.from({ length: 12 }, (_, i) => ({ x, y: y + (11 - i) * 8, px: x, py: y + (11 - i) * 8 })) };
+      Object.assign(f, { id, gold: !!gold, owner, tx: x, ty: y }); st.fl.set(id, f);
+      if (gold) { banner('સોનેરી પતંગ!', 'Golden patang!', 'Touch it with your string and pull: 3 points', true); sfxShout(true); buzz([30, 40, 30]); }
+    }
+    f.tx = x; f.ty = y; f.left = left;
+  }
+  for (const [id] of st.fl) if (!seen.has(id)) st.fl.delete(id);
+}
+function stepFloat(f, dt, sgn) {
+  const e = 1 - Math.exp(-dt * 9); f.x += (f.tx - f.x) * e; f.y += (f.ty - f.y) * e;
+  f.rot = f.gold ? Math.sin(st.t * 1.6) * .35 : f.rot + f.spin * dt * .6;
+  verlet(f.trail, f.seg, null, { x: f.x, y: f.y }, dt, 120, 20 * sgn);
+  stepTails(f.tails, f.x, f.y, f.rot - Math.PI / 2, f.sc, dt, sgn);
+}
 function stepFree(v, dt, sgn) {
   const f = v.free; if (!f) return;
-  f.vx += (windY(f.y) * .85 - f.vx) * .7 * dt; f.vy += (22 + Math.sin(st.t * 2.3 + f.spin) * 18 - f.vy) * .9 * dt;
+  f.vx += (windV(f.y).x * .85 - f.vx) * .7 * dt; f.vy += (22 + Math.sin(st.t * 2.3 + f.spin) * 18 - f.vy) * .9 * dt;
   f.x += f.vx * dt; f.y += f.vy * dt; f.rot += f.spin * dt * .6;
   verlet(f.trail, f.seg, null, { x: f.x, y: f.y }, dt, 120, 20 * sgn);
   stepTails(f.tails, f.x, f.y, f.rot - Math.PI / 2, f.sc, dt, sgn);
@@ -359,14 +406,44 @@ function onCut(m) {
   const me = myView(); sfxSnap(v, me ? me.a : v.a);
   st.shake = m.by === st.you || m.v === st.you ? 9 : 3;
   const by = st.views.get(m.by);
-  if (m.by === st.you) { banner('કાઈ પો છે!', 'Kai Po Che!', `You cut ${nameOf(m.v)}'s kite`); feed(`You cut ${nameOf(m.v)}. Kai po che!`); shout('kaipoche'); cheer(1, v.x); buzz([60, 40, 60, 40, 140]); }
-  else if (m.v === st.you) { banner('લપેટ!', 'Lapet!', `${nameOf(m.by)} cut your kite. New patang in 3 s.`); feed(`${nameOf(m.by)} cut your kite`); shout('lapet'); cheer(.6, by ? by.x : v.x); buzz(350); }
-  else { feed(`${nameOf(m.by)} cut ${nameOf(m.v)}`); cheer(.35, v.x); }
+  if (m.by === st.you) {
+    const big = m.n >= 4 ? `${m.n} in a row!` : m.n === 3 ? 'Triple Kai Po Che!' : m.n === 2 ? 'Double Kai Po Che!' : 'Kai Po Che!';
+    banner('કાઈ પો છે!', big, `You cut ${nameOf(m.v)}: +${m.pts}${m.rev ? ', revenge!' : ''}`, true); feed(`You cut ${nameOf(m.v)}. ${HOW_WON[m.how] || ''}`);
+    news(prog.cut({ how: m.how, n: m.n, rev: m.rev, gold: false, final: st.final })); shout('kaipoche'); cheer(1, v.x); buzz([60, 40, 60, 40, 140]); }
+  else if (m.v === st.you) { banner('લપેટ!', 'Lapet!', `${nameOf(m.by)} cut you. ${HOW_LOST[m.how] || ''}`); feed(`${nameOf(m.by)} cut your kite`); news(prog.lost()); shout('lapet'); cheer(.6, by ? by.x : v.x); buzz(350); }
+  else { feed(`${nameOf(m.by)} cut ${nameOf(m.v)}${m.n > 1 ? `, ${m.n} in a row` : ''}`); cheer(.35, v.x); }
+}
+// Why a string gave way, so every cut teaches something.
+const HOW_WON = { pull: 'Your tight pull did it.', dheel: 'Your fast dheel did it.', loose: 'Their string was loose.', manja: 'Your string held out longer.' };
+const HOW_LOST = { pull: 'They pulled harder.', dheel: 'Their dheel was faster.', loose: 'Your string was loose: pull or let out in a pech.', manja: 'Their string held out longer.' };
+function onLoot(m) {
+  const f = st.fl.get(m.id), mine = m.by === st.you, what = m.gold ? 'the golden patang' : m.v === st.you ? 'your old kite' : `${nameOf(m.v)}'s kite`;
+  st.fl.delete(m.id);
+  for (let i = 0; i < (m.gold ? 40 : 18); i++) st.sparks.push({ x: m.x, y: m.y, vx: (Math.random() - .5) * 220, vy: -60 - Math.random() * 120, l: .6 });
+  feed(`${nameOf(m.by)} caught ${what}`);
+  if (!mine) return;
+  banner(m.gold ? 'સોનેરી પતંગ!' : 'લૂંટ!', m.gold ? 'Golden catch!' : 'Looted!', `You caught ${what}: +${m.pts}`, true); cheer(m.gold ? 1 : .5, m.x); buzz([40, 30, 80]);
+  const p = st.players.get(m.v); news(prog.loot({ gold: m.gold, look: m.gold ? GOLD : f ? f.prof.look : p ? p.prof.look : GOLD, owner: m.gold ? '' : nameOf(m.v) }));
+}
+function onFinal() {
+  st.final = true; document.body.classList.add('final');
+  banner('છેલ્લી ૩૦ સેકન્ડ!', 'Last 30 seconds!', 'Everything counts double', true); feed('Last 30 seconds: double points!'); buzz([80, 50, 80]); cheer(.9);
+}
+// Titles, badges and daily progress pop up one after another.
+let newsT = 0;
+function news(items) { if (!items || !items.length) return; st.news.push(...items); if (!newsT) nextNews(); }
+function nextNews() { const n = st.news.shift(); if (!n) { newsT = 0; return; } toast((n.gu ? n.gu + '  ' : '') + n.text, 2600); newsT = setTimeout(nextNews, 2800); }
+function roundDone() {
+  const me = st.players.get(st.you); st.rnews = []; st.beatMsg = '';
+  if (!me || st.watch) return;
+  const mine = rankList().find(x => x.p.id === st.you);
+  st.rnews = prog.round({ pts: me.pts, cuts: me.cuts, lost: me.lost, loot: me.loot, rank: mine ? mine.rank : 9, players: st.players.size, solo: st.solo, secs: st.room.round, lvl: st.room.lvl }) || [];
+  if (st.beat) st.beatMsg = me.pts > st.beat.pts ? `You beat ${st.beat.name}'s ${points(st.beat.pts)}!` : me.pts === st.beat.pts ? `Level with ${st.beat.name} on ${points(st.beat.pts)}.` : `${st.beat.pts - me.pts + 1} more to beat ${st.beat.name}'s ${points(st.beat.pts)}.`;
 }
 function onWind(m) {
   st.wind = m.w;
   if (m.flip) { feed('The wind is turning. Kites will swing to the other side.'); toast('The wind is turning', 2600); buzz([30, 60, 30]); sfxWindTurn(); }
-  else feed(Math.abs(m.w.v1) > Math.abs(m.w.v0) ? 'The breeze is picking up.' : 'The breeze is easing off.');
+  else feed(m.w.v1 > m.w.v0 ? 'The breeze is picking up.' : 'The breeze is easing off.');
 }
 
 /* ---------- controls ---------- */
@@ -472,11 +549,11 @@ function openLeave() {
   $('#stay').textContent = play ? 'Keep flying' : 'Stay';
   $('#endround').hidden = !host || !(ph === 'warmup' || ph === 'battle');
   $('#endround').textContent = ph === 'battle' ? 'End the round for everyone' : 'Stop practice, back to lobby';
-  $('#leaveMsg').textContent = st.watch ? 'You will lose your place in the queue for a kite.' : ph === 'battle' ? 'Your kite comes down and the round goes on without you.' : 'You can join again with the room code ' + st.code + '.';
+  $('#leaveMsg').textContent = st.watch ? 'You will lose your place in the queue for a kite.' : ph === 'battle' && !st.solo ? 'Your kite comes down and the round goes on without you.' : st.solo ? 'You can start again any time with Fly now.' : 'You can join again with the room code ' + st.code + '.';
   $('#leaveDlg').showModal();
 }
 // Phone back gesture: closes an open window first, otherwise asks before leaving.
-addEventListener('popstate', () => { if (!st.room) return; history.pushState({ kpc: 1 }, '', location.pathname + '?room=' + st.code); if (anyDialog()) closeDialogs(); else openLeave(); });
+addEventListener('popstate', () => { if (!st.room) return; history.pushState({ kpc: 1 }, '', location.pathname + (st.solo ? '' : '?room=' + st.code)); if (anyDialog()) closeDialogs(); else openLeave(); });
 $('#rotate').addEventListener('click', () => $('#rotate').classList.add('gone'));
 addEventListener('keydown', e => {
   if (e.code === 'Escape' && st.room && !anyDialog() && st.scr === 'game') { e.preventDefault(); openLeave(); return; }
@@ -549,29 +626,54 @@ function drawFree(f, boost) {
   const c = Math.cos(st.t * 2.6 + f.spin * 3), sx = (c < 0 ? -1 : 1) * Math.max(.14, Math.abs(c));
   g.save(); g.translate(f.x, f.y); g.rotate(f.rot); kite(g, f.prof.look, 26 * f.sc * boost, { sx, sy: .88, bow: .1, rip: .9, ph: st.t * 9, back: c < 0, look: PAPER[f.prof.paper].look, fudi: TAILS[f.prof.tail].fudi }); g.restore();
 }
+// A kite anyone may catch, with a ring that empties as it drifts off. No ring on your own: you can't catch it.
+function drawFloat(f, boost) {
+  rope(g, f.trail, f.gold ? '#ffd23f' : SLOT_COL[(st.players.get(f.owner) || { slot: 0 }).slot], 1, .8);
+  f.tails.forEach(r => ribbon(g, r, f.prof.look.tc, f.sc * boost));
+  const s = 26 * f.sc * boost;
+  if (f.gold) { const a = g.createRadialGradient(f.x, f.y, s * .3, f.x, f.y, s * 3); a.addColorStop(0, 'rgba(255,214,70,.75)'); a.addColorStop(1, 'rgba(255,214,70,0)'); g.fillStyle = a; g.beginPath(); g.arc(f.x, f.y, s * 3, 0, TAU); g.fill(); }
+  drawFree(f, boost * (f.gold ? 1.15 : 1));
+  if (f.owner === st.you || st.watch) return;
+  const life = clamp((f.left || 0) / (f.gold ? 14 : 10), 0, 1);
+  g.lineWidth = 3; g.strokeStyle = 'rgba(20,10,10,.25)'; g.beginPath(); g.arc(f.x, f.y, s * 1.75, 0, TAU); g.stroke();
+  g.strokeStyle = f.gold ? '#ffe27a' : '#fff'; g.beginPath(); g.arc(f.x, f.y, s * 1.75, -Math.PI / 2, -Math.PI / 2 + TAU * life); g.stroke();
+}
 function draw(list, sgn) {
   // Small screens draw kites and labels bigger so they stay readable (boost is 1 on a laptop).
   const t = st.t, boost = clamp(.8 / (V.k * (cv.clientWidth || 1) / cv.width), 1, 1.8);
-  drawBack(g, t, ox, oy, windY);
+  drawBack(g, t, ox, oy, windV);
   const inRoom = st.room && st.scr !== 'home';
   if (inRoom) for (const v of st.views.values()) person(g, v.a, v.hy, KURTA[v.slot], v.col, v.me ? st.fa : null);
   else for (const k of st.demo) person(g, k.a, k.hy, KURTA[k.slot], SLOT_COL[k.slot], null);
   drawNear(g);
   if (inRoom && st.scr === 'game') for (const v of st.views.values()) { const z = Math.min(boost, 1.5); tag(g, v.a, v.me ? 'You' : v.name, v.me, z); if (v.shout && st.t < v.shout.until) bubble(v, z); }
-  for (const v of list) { rope(g, v.rope, v.col, 1.9, .25 + .55 * v.sc); if (v.free) rope(g, v.free.trail, v.col, 1, .6); }
+  for (const v of list) { rope(g, v.rope, v.col, 1.9, .3 + .6 * v.sc); if (v.free) rope(g, v.free.trail, v.col, 1, .6); }
   for (const v of list) { const tc = v.prof.look.tc; if (!v.isCut) v.tails.forEach(r => ribbon(g, r, tc, v.sc * boost)); if (v.free) v.free.tails.forEach(r => ribbon(g, r, tc, v.free.sc * boost)); }
+  for (const f of st.fl.values()) drawFloat(f, boost);
   for (const v of list) { if (v.free) drawFree(v.free, boost); if (!v.isCut) drawKite(v, sgn, boost); }
   g.fillStyle = '#fff3b0'; st.sparks.forEach(s => { g.globalAlpha = s.l / .6; g.fillRect(s.x - 1, s.y - 1, 2.4, 2.4); }); g.globalAlpha = 1;
   if (st.myPe && flying()) { g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2; g.beginPath(); g.arc(st.myPe.x, st.myPe.y, 10 + Math.sin(t * 12) * 3, 0, TAU); g.stroke(); }
+  if (V.pan && flying()) {
+    const half = W / 2 + V.offX;
+    for (const o of [...list.filter(v => !v.isCut && !v.me).map(v => [v.x, v.y, v.col]), ...[...st.fl.values()].filter(f => f.owner !== st.you).map(f => [f.x, f.y, f.gold ? '#ffd23f' : '#fff'])]) edgeArrow(o, W / 2 + ox - half, W / 2 + ox + half);
+  }
   const me = myView();
   if (flying() && me && me.ready && !me.isCut) {
-    const s = 26 * me.sc * boost, dd = s * 2.1;
+    const s = 26 * me.sc * boost, dd = Math.max(26, s * 2.1);
+    // A far kite is tiny, so your own keeps a ring around it.
+    if (me.sc < .75) { g.globalAlpha = clamp((.75 - me.sc) * 4, 0, .8); g.strokeStyle = me.col; g.lineWidth = 2; g.beginPath(); g.arc(me.x, me.y, Math.max(20, s * 1.6), 0, TAU); g.stroke(); g.globalAlpha = 1; }
     g.save(); g.translate(me.x + Math.cos(me.nose) * dd, me.y + Math.sin(me.nose) * dd); g.rotate(me.nose); g.globalAlpha = .95; g.fillStyle = me.col; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(8, 0); g.lineTo(-5, -7); g.lineTo(-1, 0); g.lineTo(-5, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
     const a = inp.aimPt;
     if (a) { g.save(); g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2; g.beginPath(); g.arc(a.x, a.y, 11, 0, TAU); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(a.x, a.y, 2.5, 0, TAU); g.fill(); g.setLineDash([5, 7]); g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(me.x, me.y); g.lineTo(a.x, a.y); g.stroke(); g.restore(); }
   }
 }
 
+// An upright phone shows part of the sky: a small arrow at the edge points to kites outside it.
+function edgeArrow([x, y, col], l, r) {
+  const d = x < l ? -1 : x > r ? 1 : 0; if (!d) return;
+  const e = d < 0 ? l + 10 : r - 10;
+  g.fillStyle = col; g.strokeStyle = 'rgba(20,10,10,.55)'; g.lineWidth = 2; g.beginPath(); g.moveTo(e + d * 6, y); g.lineTo(e - d * 14, y - 13); g.lineTo(e - d * 14, y + 13); g.closePath(); g.stroke(); g.fill();
+}
 // A speech bubble over someone's roof for a quick shout.
 function bubble(v, z) {
   const [en, gu] = SHOUTS[v.shout.i], left = v.shout.until - st.t, a = clamp(left / .4, 0, 1) * clamp((2.8 - left) / .15, 0, 1);
@@ -587,7 +689,7 @@ function bubble(v, z) {
 }
 
 /* ---------- home-screen demo kites (local only) ---------- */
-const DEMO_WIND = { v0: 56, v1: 56, t0: 0, t1: 0 }, DEMO_SLOTS = [1, 3, 5];
+const DEMO_WIND = { v0: 68, v1: 68, a0: .6, a1: .6, t0: 0, t1: 0 }, DEMO_SLOTS = [1, 3, 5];
 function demoInit() {
   setStands(DEMO_SLOTS.map(s => ANCHORS[s].px));
   st.demo = DEMO_SLOTS.map((slot, i) => {
@@ -600,31 +702,45 @@ function demoStep(dt) {
   st.dAcc += dt;
   while (st.dAcc >= DT) { st.dAcc -= DT; st.dTick++; for (const k of st.demo) { ai(k, DT, st.demo); stepKite(k, st.dTick, DEMO_WIND); stepRope(k, DT, 1); } }
   for (const k of st.demo) {
-    const lf = (k.L - LMIN) / (LMAX - LMIN), hf = clamp((k.roof - 110 - k.y) / 600, 0, 1); k.df = .65 * lf + .35 * hf; k.sc += ((1.28 - .45 * k.df) - k.sc) * Math.min(1, dt * 3);
+    k.sc += (depth(k) - k.sc) * Math.min(1, dt * 5);
     if (k.pull && !k.wasPull) k.pulse = 1; k.wasPull = k.pull; k.pulse = Math.max(0, k.pulse - dt * 3.5);
     stepTails(k.tails, k.x, k.y, k.nose, k.sc, dt, 1);
   }
 }
 
 /* ---------- main loop ---------- */
+// Slow phones: when frames take too long, draw with fewer pixels, one step at a time. If a step doesn't help
+// (a battery saver limits the frame rate, say), go back and stop trying. The next visit starts one step sharper.
+const QUALITY = [1, .75, .55], qual = { q: clamp((store.get('quality', 0) | 0) - 1, 0, 2), t: 0, n: 0, was: 0, done: false };
+function watchSpeed(ms) {
+  if (qual.done || ms > 250 || !flying() || document.hidden) return;
+  qual.t += ms; if (++qual.n < 90) return;
+  const avg = qual.t / qual.n; qual.t = qual.n = 0;
+  if (qual.was && avg > qual.was * .92) { qual.q--; qual.done = true; }
+  else if (avg > 24 && qual.q < QUALITY.length - 1) { qual.was = avg; qual.q++; }
+  else { qual.was = 0; return; }
+  store.set('quality', qual.q); resize();
+}
 let last = 0;
 function frame(now) {
+  if (last) watchSpeed(now - last);
   const dt = Math.min(.05, (now - (last || now)) / 1000); last = now; st.t += dt;
   inp.gp = readPad();
   if (inp.gp && flying() && (Math.hypot(inp.gp.axes[0] || 0, inp.gp.axes[1] || 0) > .5 || inp.gp.buttons.some(b => b.pressed))) autoSwitch('pad');
-  const play = flying(), sgn = windSign(st.room ? st.wind : DEMO_WIND, simT());
+  const play = flying(), sgn = windLean(st.room ? st.wind : DEMO_WIND, simT());
   let list = [];
   if (play) {
     predict(); interpolate(); ownToView(dt);
     const me = myView(), ref = me ? me.a : ANCHORS[0];
     for (const v of st.views.values()) { updView(v, dt, sgn, ref); stepFree(v, dt, sgn); v.isCut = v.cut || v.cutLife === v.life; if (v.ready || v.free) list.push(v); }
+    for (const f of st.fl.values()) stepFloat(f, dt, sgn);
     pechFx(dt);
     st.fa += (me && me.let ? 7 : me && me.pull ? -3 : me && me.reel ? -9 : 0) * dt;
     st.spool = me && me.reel ? -1 : me && me.let ? 1 : st.spool * .8;
   } else if (st.scr === 'home') { demoStep(dt); list = st.demo; }
-  updateScene(dt, st.t, windY, sfxPop);
+  updateScene(dt, st.t, windV, sfxPop);
   const me = play ? myView() : null;
-  const tx = me && me.ready ? clamp((me.x - W * .5) * .03, -20, 20) : 0, ty = me && me.ready ? clamp((me.y - 480) * .06, -24, 0) : 0;
+  const tx = !me || !me.ready ? 0 : V.pan ? clamp(me.x - W * .5, -V.pan, V.pan) : clamp((me.x - W * .5) * .03, -20, 20), ty = me && me.ready ? clamp((me.y - 480) * .06, -24, 0) : 0;
   cam.x += (tx - cam.x) * Math.min(1, dt * 2); cam.y += (ty - cam.y) * Math.min(1, dt * 2);
   st.shake = Math.max(0, st.shake - dt * 14); ox = cam.x + (Math.random() - .5) * st.shake; oy = Math.min(20, cam.y + (Math.random() - .5) * st.shake);
   st.sparks = st.sparks.filter(s => (s.l -= dt) > 0); st.sparks.forEach(s => { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 120 * dt; });
@@ -632,9 +748,9 @@ function frame(now) {
   const pe = st.myPe, mv = myView();
   audioTick(list.filter(v => !v.isCut).map(v => ({ id: v.id, me: !!v.me && play, x: v.x, y: v.y, vx: v.vx, vy: v.vy, ten: v.ten, pull: v.pull, let: v.let, cut: v.isCut, df: v.df, paper: v.prof.paper, hm: MAN[v.prof.manja].hm })),
     me ? me.a : null,
-    { wind: windY, wb: Math.abs(windBase(st.room ? st.wind : DEMO_WIND, simT())), night: isNight(), play, spool: st.spool, manja: prof.manja, turning: windTurning() === 2,
+    { wind: y => windV(y).v, wb: windSpeed(st.room ? st.wind : DEMO_WIND, simT()), night: isNight(), play, spool: st.spool, manja: prof.manja, turning: windTurning() === 2,
       pech: play && pe && mv ? { hp: mv.hpNow ?? mv.hp, ohp: (st.views.get(pe.o) || {}).hpNow ?? 1, pull: mv.pull } : null });
-  st.hudT -= dt; if (st.hudT <= 0 && st.scr === 'game') { st.hudT = .12; hud(); }
+  st.hudT -= dt; if (st.hudT <= 0 && st.scr === 'game') { st.hudT = .12; hud(); checkView(); }
   if (st.scr === 'lobby') drawPreview(dt);
   requestAnimationFrame(frame);
 }
@@ -660,33 +776,33 @@ const STEPS = {
   tilt: [['Aim', 'Tilt the phone'], ['Pull', 'Touch the sky'], ['Let out', 'Hold <kbd>Dheel</kbd>'], ['Reel in', 'Hold <kbd>Reel</kbd>']],
   pad: [['Aim', 'Left stick'], ['Pull', '<kbd>RT</kbd> or <kbd>A</kbd>'], ['Let out', '<kbd>LT</kbd> or <kbd>B</kbd>'], ['Reel in', '<kbd>RB</kbd>']]
 };
-const TIPS = ['Let out string to fly far: your kite looks smaller and sounds softer.', 'Pull in short tugs. A long pull reels in string.', 'Cross a rival string, then pull hard: the faster string cuts.', 'A tight string sings. Higher pitch means more tension.', 'Sharper manja cuts faster but snaps sooner.'];
+const TIPS = ['Hold dheel to send your kite far away. Reel or pull brings it back.', 'Close pech: pull. Far pech: dheel, while you still have string.', 'The higher kite has a small edge in a pech.', 'Cross a rival string, then pull hard: a tight string cuts.', 'A tight string sings. Higher pitch means more tension.', 'Sharper manja cuts faster but snaps sooner.', 'A cut kite floats away: touch it with your string and pull to loot it.', 'Golden patang: touch it with your string and pull.', 'Cut whoever cut you last for a revenge point.'];
 const devKey = () => inp.mode === 'mouse' && inp.touchy ? 'touch' : inp.mode;
 function hud() {
   const r = st.room, me = myView(); if (!r || (!me && !st.watch)) return;
   const warm = r.phase === 'warmup', left = (r.end - simT() * HZ) / HZ;
-  $('#groom').textContent = 'Room ' + st.code;
+  $('#groom').textContent = st.solo ? 'Solo' : 'Room ' + st.code;
   $('#gphase').textContent = st.watch ? 'Watching' : warm ? 'Practice' : `Battle, ${st.players.size} kites`;
   $('#clock').textContent = fmt(left);
-  $('#clockLbl').textContent = warm ? 'practice, no cutting yet' : 'left in round';
+  $('#clockLbl').textContent = warm ? (longWarm() ? (viewUp ? 'practice' : 'practice, no cutting yet') : 'get ready') : r.final ? 'double points!' : st.beat ? `beat ${points(st.beat.pts)}` : 'left in round';
   $('.clock').classList.toggle('warm', warm);
   if (warm && left <= 3.2 && left > 0) { const n = Math.ceil(left); if (n !== st.count) { st.count = n; const c = $('#count'); c.textContent = n; c.classList.remove('tick'); void c.offsetWidth; c.classList.add('tick'); buzz(20); } }
-  const wb = windBase(st.wind, simT()), turn = windTurning();
-  $('#wkmh').textContent = Math.round(Math.abs(wb) * .24) + ' km/h';
-  $('#wlbl').textContent = turn === 1 ? 'Changing soon' : turn === 2 ? (Math.sign(st.wind.v0) !== Math.sign(st.wind.v1) ? 'Turning round' : 'Changing') : Math.abs(wb) > 61 ? 'Fresh breeze' : Math.abs(wb) < 51 ? 'Light breeze' : 'Steady breeze';
-  $('#warrow').style.transform = `rotate(${wb < 0 ? 180 : 0}deg)`;
+  const wb = windSpeed(st.wind, simT()), wa = windAngle(st.wind, simT()), turn = windTurning();
+  $('#wkmh').textContent = Math.round(wb * .24) + ' km/h';
+  $('#wlbl').textContent = turn === 1 ? 'Changing soon' : turn === 2 ? (Math.sign(st.wind.a0) !== Math.sign(st.wind.a1) ? 'Turning round' : 'Changing') : wb > 75 ? 'Fresh breeze' : wb < 64 ? 'Light breeze' : 'Steady breeze';
+  $('#warrow').style.transform = `rotate(${Math.round(wa * 57.3 - 90)}deg)`;
   $('.wind').classList.toggle('turn', turn > 0);
   const list = [...st.players.values()].sort((a, b) => (a.fx ?? 0) - (b.fx ?? 0));
-  setHTML($('#roster'), list.map(p => { const v = st.views.get(p.id) || {}, cut = v.isCut, hp = v.hpNow ?? v.hp ?? 1; return `<li class="${p.id === st.you ? 'me ' : ''}${cut ? 'cut ' : ''}${p.on ? '' : 'off'}"><i class="dot" style="background:${SLOT_COL[p.slot]}"></i><b>${esc(p.id === st.you ? 'You' : p.name)}</b><span>${!p.on ? 'away' : cut ? 'cut' : p.cuts + (p.cuts === 1 ? ' cut' : ' cuts')}</span><i class="hp${hp < .4 ? ' low' : ''}"><b style="width:${cut ? 0 : Math.round(Math.max(0, hp) * 100)}%"></b></i></li>`; }).join(''));
+  setHTML($('#roster'), list.map(p => { const v = st.views.get(p.id) || {}, cut = v.isCut, hp = v.hpNow ?? v.hp ?? 1; return `<li class="${p.id === st.you ? 'me ' : ''}${cut ? 'cut ' : ''}${p.on ? '' : 'off'}"><i class="dot" style="background:${SLOT_COL[p.slot]}"></i><b>${esc(p.id === st.you ? 'You' : p.name)}</b><span>${!p.on ? 'away' : cut ? 'cut' : (p.pts || 0) + (p.pts === 1 ? ' point' : ' points')}</span><i class="hp${hp < .4 ? ' low' : ''}"><b style="width:${cut ? 0 : Math.round(Math.max(0, hp) * 100)}%"></b></i></li>`; }).join(''));
   ghostHud();
   const pe = st.myPe; $('#pech').hidden = !pe; document.body.classList.toggle('pechon', !!pe);
   if (!me) { $('#guide').hidden = true; return; }
-  $('#lout').textContent = Math.round(me.L * .9) + ' m';
-  $('#lmax').textContent = 'string out of ' + Math.round(LMAX * .9) + ' m';
-  $('#ring').style.strokeDashoffset = ((1 - me.L / LMAX) * 138.2).toFixed(1);
+  $('#lout').textContent = Math.round((me.L + me.z) * .9) + ' m';
+  $('#lmax').textContent = 'string out of ' + Math.round(SMAX * .9) + ' m';
+  $('#ring').style.strokeDashoffset = ((1 - (me.L + me.z) / SMAX) * 138.2).toFixed(1);
   if (pe) { const o = st.views.get(pe.o) || {}; $('#pwho').textContent = `Pech with ${nameOf(pe.o)}`; $('#ptime').textContent = pe.d.toFixed(1) + ' s'; $('#pbn').textContent = nameOf(pe.o); $('#pa').style.width = Math.max(0, me.hpNow ?? 1) * 100 + '%'; $('#pb').style.width = Math.max(0, o.hpNow ?? 1) * 100 + '%'; }
   // Controls guide: a checklist during warm-up, a small reminder during the battle.
-  const showCard = warm || set.card;
+  const showCard = warm ? longWarm() || (set.card && !viewUp) : set.card && !viewUp;      // an upright phone has no room for it in a battle
   $('#guide').hidden = !showCard;
   if (showCard) {
     const steps = stepsFor(), gd = st.guide, keys = ['aim', 'pull', 'let', 'reel'], all = warm && keys.every(k => gd[k]);
@@ -694,10 +810,16 @@ function hud() {
     $('#gtitle').hidden = !warm;
     setHTML($('#steps'), steps.map(([t, d], i) => `<li class="${warm && gd[keys[i]] ? 'done' : ''}"><b>${t}</b><span>${d}</span></li>`).join(''));
   }
-  $('#hint').textContent = inp.tiltWait ? 'Tap the sky once to turn on tilt steering.' : me.isCut ? 'Lapet! A new patang goes up in a moment.' : pe ? `Pech with ${nameOf(pe.o)}! Keep pulling to saw through.` : warm ? "Strings pass through each other until the battle starts." : TIPS[(st.t / 7 | 0) % TIPS.length];
+  $('#hint').textContent = inp.tiltWait ? 'Tap the sky once to turn on tilt steering.' : me.isCut ? 'Lapet! A new patang goes up in a moment.' : pe ? pechTip(me) : warm ? "Strings pass through each other until the battle starts." : TIPS[(st.t / 7 | 0) % TIPS.length];
+}
+// What works right now in a pech, from how far the kite is and how much string is left.
+function pechTip(me) {
+  if (spare(me) < 60 || me.z > ZMAX - 60) return 'No string left to give: pull hard!';
+  return near(me.z) > .7 ? 'Close pech: kheench! Hold Pull for a quick cut.' : 'Far pech: dheel! Let string run to saw through.';
 }
 // The controls for the device you're using (a copy, so the Classic note never sticks).
 function stepsFor() { const s = [...(STEPS[devKey()] || STEPS.mouse)]; if (curStyle() === 'classic') s[0] = ['Aim', 'Wait for the spin, then pull']; return s; }
+const points = n => `${n} ${n === 1 ? 'point' : 'points'}`;
 const setHTML = (el, h) => { if (el.innerHTML !== h) el.innerHTML = h; };
 // HUD panels fade out while a kite (or your own rooftop) is behind them, so nothing is ever hidden.
 function ghostHud() {
@@ -711,7 +833,8 @@ function ghostHud() {
 }
 // Newest line on top; each line fades on its own timer (older lines aren't redrawn, so they still fade).
 function feed(m) { const ul = $('#feed'), li = document.createElement('li'); li.textContent = m; ul.prepend(li); while (ul.children.length > 4) ul.lastChild.remove(); }
-function banner(gu, t, sub) { const b = $('#banner'); b.innerHTML = `<p class="guj">${gu}</p><h2>${t}</h2><p class="sub">${esc(sub)}</p>`; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
+// small: a compact version near the top, for good news while you're still flying.
+function banner(gu, t, sub, small) { const b = $('#banner'); b.classList.toggle('small', !!small); b.innerHTML = `<p class="guj">${gu}</p><h2>${t}</h2><p class="sub">${esc(sub)}</p>`; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
 let toastT = 0;
 function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms || 2400); }
 
@@ -724,11 +847,11 @@ function show(n) {
   if (n === 'lobby') { buildStudio(); renderLobby(); }
   if (n === 'result') renderResult();
   if (n === 'game' && document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-  if (n === 'home' && !st.demo.length) demoInit();
+  if (n === 'home') { renderHome(); if (!st.demo.length) demoInit(); }
   if (n !== 'game') toggleShouts(false);
   if (changed) {
-    resetInput();      // only on a real screen change, so a held button survives "Pech on!"
-    if (n === 'game') { const r = $('#rotate'); r.classList.remove('gone'); clearTimeout(rotT); rotT = setTimeout(() => r.classList.add('gone'), 8000); }
+    checkView(); resetInput();      // only on a real screen change, so a held button survives "Pech on!"
+    if (n === 'game') { const r = $('#rotate'); r.classList.remove('gone'); clearTimeout(rotT); rotT = setTimeout(() => r.classList.add('gone'), 12000); }
   }
 }
 let rotT = 0;
@@ -739,6 +862,32 @@ function homeError(m) { $('#homeErr').textContent = m || ''; }
 const CODE_RE = /^[A-HJ-NP-Z]{4}$/;
 function setBusy(on, which) {
   for (const b of [$('#create'), $('#join')]) { b.disabled = on; b.textContent = on && b.id === which ? 'Connecting…' : b.dataset.label; }
+}
+// Fly now: a battle against bots that runs in this browser. No room, no waiting, no server.
+function startSolo(beat) {
+  if (st.ws) return;
+  const n = $('#nick').value.trim(); if (n) store.set('name', n);
+  homeError(''); audioInit(); playTap(); connect({ solo: true }); st.beat = beat || null;
+}
+function soloStart() {
+  const b = st.beat, lvl = b ? b.lvl : store.get('soloLvl', 0);
+  send({ t: 'set', lvl, round: b ? b.secs : 120, tod: TODS[Math.random() * TODS.length | 0] });
+  for (let i = 1; i < (b ? b.kites : 4); i++) send({ t: 'bot', add: true });
+  send({ t: 'start', quick: !!store.get('practised', false) });
+}
+function renderHome() {
+  const t = prog.title(), d = prog.daily(today()), al = prog.album();
+  $('#ptitle').innerHTML = `<b class="guj">${esc(t.gu)}</b><b>${esc(t.name)}</b><span class="muted">${t.next ? `${Math.max(0, t.need - t.have)} more ${t.need - t.have === 1 ? 'point' : 'points'} to ${esc(t.next)}` : 'The highest title'}</span>`;
+  $('#pdaily').innerHTML = `<b>${d.done ? 'Done for today!' : "Today's challenge"}</b><span>${esc(d.text)}</span><i class="pbar"><b style="width:${Math.min(100, d.have / d.goal * 100)}%"></b></i><span class="muted">${Math.min(d.have, d.goal)} of ${d.goal}${d.streak > 1 ? `, ${d.streak} days in a row` : ''}</span>`;
+  $('#albumBtn').textContent = al.length ? `My patang collection (${al.length})` : 'My patang collection';
+}
+function openAlbum() {
+  const al = prog.album(), bs = prog.badges();
+  $('#albumH').textContent = 'My patang collection';
+  $('#albumList').innerHTML = al.length ? al.map((a, i) => `<li${a.gold ? ' class="gold"' : ''}><canvas data-al="${i}" width="88" height="104"></canvas><b>${a.gold ? 'Golden' : esc(a.from || 'Kite')}</b>${a.n > 1 ? `<span class="muted">x${a.n}</span>` : ''}</li>`).join('') : '<li class="none muted">Nothing here yet. When a kite is cut, touch it with your string and pull, before it drifts away.</li>';
+  $$('#albumList canvas').forEach(c => mini(c, al[+c.dataset.al].look, 1));
+  $('#badgeList').innerHTML = bs.map(b => `<li class="${b.got ? 'got' : ''}"><b>${esc(b.name)}</b><span>${esc(b.text)}</span></li>`).join('');
+  $('#albumDlg').showModal();
 }
 function startHome(create) {
   if (st.ws) return;                                            // already connecting: a double tap does nothing
@@ -767,7 +916,7 @@ $('#install').addEventListener('click', () => { if (!installEvt) return; install
 const bar = (l, v) => `<span class="bar">${l}<i><b style="width:${v * 100}%"></b></i></span>`;
 const inviteUrl = () => location.origin + location.pathname + '?room=' + st.code;
 // Which control has keyboard focus, so a room update can put it back after redrawing.
-const FOCUS_KEYS = ['round', 'tod', 'lvl', 'rmbot'];
+const FOCUS_KEYS = ['round', 'tod', 'lvl', 'rmbot', 'kick'];
 function focusKey() { const a = document.activeElement; if (!a || !a.dataset) return null; const k = FOCUS_KEYS.find(k => a.dataset[k] != null); return k ? [k, a.dataset[k]] : null; }
 function renderLobby() {
   const r = st.room; if (!r) return;
@@ -777,8 +926,8 @@ function renderLobby() {
   $('#wa').href = 'https://wa.me/?text=' + encodeURIComponent(`Join my kite battle! Room ${st.code}: ${inviteUrl()}`);
   $('#slotsH').textContent = `On the terrace, ${list.length} of ${C.MAX_KITES}`;
   const open = C.MAX_KITES - list.length;
-  setHTML($('#slots'), list.map(p => `<li><canvas data-pid="${p.id}" width="80" height="96"></canvas><div><b>${esc(p.name)}${p.id === st.you ? ' (you)' : ''}</b><span class="muted">${PAPER[p.prof.paper].n}, ${MAN[p.prof.manja].n.toLowerCase()}, ${TAILS[p.prof.tail].n.toLowerCase()}</span></div>${p.bot && host ? `<button class="x" data-rmbot="${p.id}" aria-label="Remove ${esc(p.name)}">Remove</button>` : `<span class="badge ${p.on ? '' : 'gone'}">${!p.on ? 'Reconnecting' : p.id === r.host ? 'Host' : p.bot ? 'Bot' : ''}</span>`}</li>`).join('')
-    + (open ? `<li class="empty"><span class="muted">${open} open ${open === 1 ? 'spot' : 'spots'}. Share the code to invite friends${host ? ', or add bots' : ''}.</span></li>` : ''));
+  setHTML($('#slots'), list.map(p => `<li><canvas data-pid="${p.id}" width="80" height="96"></canvas><div><b>${esc(p.name)}${p.id === st.you ? ' (you)' : ''}</b><span class="muted">${PAPER[p.prof.paper].n}, ${MAN[p.prof.manja].n.toLowerCase()}, ${TAILS[p.prof.tail].n.toLowerCase()}</span></div>${p.bot && host ? `<button class="x" data-rmbot="${p.id}" aria-label="Remove ${esc(p.name)}">Remove</button>` : host && !p.bot && p.id !== st.you ? `<button class="x" data-kick="${p.id}" aria-label="Remove ${esc(p.name)} from the room">Remove</button>` : `<span class="badge ${p.on ? '' : 'gone'}">${!p.on ? 'Reconnecting' : p.id === r.host ? 'Host' : p.bot ? 'Bot' : ''}</span>`}</li>`).join('')
+    + (open ? `<li class="empty"><span class="muted">${open} open ${open === 1 ? 'spot' : 'spots'}. ${st.solo ? 'Add more bots.' : `Share the code to invite friends${host ? ', or add bots' : ''}.`}</span></li>` : ''));
   $$('#slots canvas').forEach(c => { const p = st.players.get(+c.dataset.pid); if (p) mini(c, p.prof.look, p.prof.tail, SLOT_COL[p.slot]); });
   $('#addbot').hidden = !host || open <= 0;
   $('#hostNote').textContent = host ? 'You are the host. Pick the round and the sky, then start.' : `${hostP ? hostP.name : 'The host'} picks the round and starts the battle.`;
@@ -787,9 +936,9 @@ function renderLobby() {
   setHTML($('#tods'), TODS.map(t => `<button data-tod="${t}" aria-pressed="${r.tod === t}" ${host ? '' : 'disabled'}>${TOD_NAMES[t]}</button>`).join(''));
   const ws = r.watchers || [];
   $('#watchers').hidden = !ws.length;
-  $('#watchers').textContent = ws.length ? `Watching, waiting for a kite: ${ws.map(w => w.name).join(', ')}` : '';
-  $('#lstatus').textContent = st.watch ? "You're watching. You get the next free kite." : host ? `${WARMUP} seconds of practice, then a ${r.round / 60} minute battle.` : `Waiting for ${hostP ? hostP.name : 'the host'} to start.`;
-  $('#start').hidden = !host;
+  setHTML($('#watchers'), ws.length ? 'Watching, waiting for a kite: ' + ws.map(w => esc(w.name) + (host ? ` <button class="x" data-kick="${w.id}" aria-label="Remove ${esc(w.name)} from the room">Remove</button>` : '')).join(', ') : '');
+  $('#lstatus').textContent = st.watch ? "You're watching. You get the next free kite." : host ? `A ${r.round / 60} minute battle. New players get ${WARMUP} seconds of practice first.` : `Waiting for ${hostP ? hostP.name : 'the host'} to start.`;
+  $('#start').hidden = !host; $('#lcodeH').textContent = st.solo ? 'Playing solo' : 'Room code'; if (st.solo) $('#lcode').textContent = 'Fly now';
   const canShare = !!(navigator.share && window.isSecureContext);
   $('#share').hidden = !canShare; $('#copy').hidden = canShare;
   if (fk && document.activeElement === document.body) { const el = $(`[data-${fk[0]}="${fk[1]}"]`); if (el) el.focus(); }
@@ -805,7 +954,7 @@ function buildStudio() {
   $$('.sw').forEach(el => { el.innerHTML = swatchRow(+el.dataset.ci); });
   $('#tails').innerHTML = TAILS.map((t, i) => `<button class="o" data-tail="${i}"><b>${t.n}</b><span class="muted">${t.d}</span>${bar('Turning', t.tv)}${bar('Steadiness', t.sv)}</button>`).join('');
   $('#papers').innerHTML = PAPER.map((q, i) => `<div class="pc"><button class="o" data-paper="${i}"><b>${q.n}</b><span class="muted">${q.d}</span>${bar('Turning', q.tv)}${bar('Steadiness', q.sv)}</button><button class="ls" data-listen="${i}" aria-label="Listen to ${q.n}">Listen</button></div>`).join('');
-  $('#manjas').innerHTML = MAN.map((m, i) => `<button class="o" data-manja="${i}"><b>${m.n}</b><span class="muted">${m.d}</span>${bar('Sharpness', m.sh)}${bar('Strength', m.st)}</button>`).join('');
+  $('#manjas').innerHTML = MAN.map((m, i) => `<button class="o" data-manja="${i}"><b>${m.n}</b><span class="muted">${m.d}</span>${bar('Sharpness', m.sh)}${bar('Strength', m.st / 1.4)}</button>`).join('');
   refreshStudio();
 }
 function refreshStudio() {
@@ -846,31 +995,36 @@ function drawPreview(dt) {
 
 /* ---------- results ---------- */
 // Ranks are shared on equal cuts and equal losses.
-const better = (p, q) => q.cuts > p.cuts || (q.cuts === p.cuts && q.lost < p.lost);
+const ptsOf = p => p.pts ?? p.cuts;
+const better = (p, q) => ptsOf(q) > ptsOf(p) || (ptsOf(q) === ptsOf(p) && q.lost < p.lost);
 function rankList() {
-  const list = [...st.players.values()].sort((a, b) => b.cuts - a.cuts || a.lost - b.lost);
+  const list = [...st.players.values()].sort((a, b) => ptsOf(b) - ptsOf(a) || a.lost - b.lost);
   return list.map(p => ({ p, rank: 1 + list.filter(q => better(p, q)).length }));
 }
 function resultTitle() {
   const ranked = rankList(), top = ranked.filter(x => x.rank === 1).map(x => x.p), first = top[0], second = ranked[1] && ranked[1].p;
-  if (!first || !first.cuts) return ['No kites were cut this round', ''];
-  if (top.length > 1) return [`It's a tie: ${top.map(p => p.id === st.you ? 'you' : p.name).join(' and ')}`, `Same cuts and cut the same number of times.`];
-  const why = second && second.cuts === first.cuts ? `Same cuts as ${second.id === st.you ? 'you' : second.name}, but cut fewer times.` : '';
+  if (!first || !ptsOf(first)) return ['Nobody scored this round', ''];
+  if (top.length > 1) return [`It's a tie: ${top.map(p => p.id === st.you ? 'you' : p.name).join(' and ')}`, 'Same points and cut the same number of times.'];
+  const why = second && ptsOf(second) === ptsOf(first) ? `Same points as ${second.id === st.you ? 'you' : second.name}, but cut fewer times.` : '';
   return [first.id === st.you ? 'You win the round!' : `${first.name} wins the round`, why];
 }
 function renderResult() {
   const r = st.room; if (!r) return;
   const host = r.host === st.you, ranked = rankList(), me = st.players.get(st.you);
-  const max = Math.max(1, ...ranked.map(x => x.p.cuts)), [title, why] = resultTitle();
-  $('#rsub').textContent = 'Round over, room ' + st.code;
+  const max = Math.max(1, ...ranked.map(x => ptsOf(x.p))), [title, why] = resultTitle();
+  $('#rsub').textContent = st.solo ? 'Round over' : 'Round over, room ' + st.code;
+  $('#rnews').hidden = !(st.beatMsg || (st.rnews || []).length); $('#rnews').innerHTML = (st.beatMsg ? `<li class="hi">${esc(st.beatMsg)}</li>` : '') + (st.rnews || []).map(n => `<li>${n.gu ? `<b class="guj">${esc(n.gu)}</b> ` : ''}${esc(n.text)}</li>`).join('');
+  $('#challenge').hidden = !me || !ptsOf(me); $('#challenge').href = me ? 'https://wa.me/?text=' + encodeURIComponent(challengeText(me)) : '';
   $('#rtitle').textContent = title; $('#rwhy').textContent = why;
-  setHTML($('#podium'), ranked.map(({ p, rank }) => `<li><b>${rank}</b><canvas data-pid="${p.id}" width="80" height="96"></canvas><div><b>${esc(p.id === st.you ? 'You' : p.name)}</b><i class="pbar"><b style="width:${p.cuts / max * 100}%;background:${p.id === st.you ? 'var(--rani)' : 'var(--gold)'}"></b></i></div><span>${p.cuts} ${p.cuts === 1 ? 'cut' : 'cuts'}<small>cut ${p.lost} ${p.lost === 1 ? 'time' : 'times'}</small></span></li>`).join(''));
+  setHTML($('#podium'), ranked.map(({ p, rank }) => `<li><b>${rank}</b><canvas data-pid="${p.id}" width="80" height="96"></canvas><div><b>${esc(p.id === st.you ? 'You' : p.name)}</b><i class="pbar"><b style="width:${ptsOf(p) / max * 100}%;background:${p.id === st.you ? 'var(--rani)' : 'var(--gold)'}"></b></i></div><span>${ptsOf(p)} ${ptsOf(p) === 1 ? 'point' : 'points'}<small>${p.cuts} cut, ${p.loot || 0} looted, lost ${p.lost}</small></span></li>`).join(''));
   $$('#podium canvas').forEach(c => { const p = st.players.get(+c.dataset.pid); if (p) mini(c, p.prof.look, p.prof.tail, SLOT_COL[p.slot]); });
-  $('#stats').innerHTML = me ? [['Kites you cut', me.cuts, 1], ['Longest pech', me.best.toFixed(1) + ' s'], ['Times you were cut', me.lost], ['Most string out', me.out + ' m']].map(([l, v, h]) => `<div class="${h ? 'hi' : ''}"><b>${v}</b>${l}</div>`).join('') : '';
+  $('#stats').innerHTML = me ? [['Your points', ptsOf(me), 1], ['Kites you looted', me.loot || 0], ['Longest pech', me.best.toFixed(1) + ' s'], ['Most string out', me.out + ' m']].map(([l, v, h]) => `<div class="${h ? 'hi' : ''}"><b>${v}</b>${l}</div>`).join('') : '';
   $('#again').hidden = !host; $('#tolobby').hidden = !host;
   const hp = st.players.get(r.host);
   $('#rwait').textContent = host ? '' : `Waiting for ${hp ? hp.name : 'the host'} to start the next round.`;
 }
+// "I scored 9, beat me": the score travels inside the link, so nothing is stored on a server.
+function challengeText(me) { const r = st.room; return `I scored ${points(ptsOf(me))} in a ${r.round / 60} minute kite battle. Beat me! ${location.origin}${location.pathname}?beat=${encodeChallenge({ name: me.name, pts: ptsOf(me), cuts: me.cuts, secs: r.round, lvl: r.lvl, kites: st.players.size })}`; }
 // A picture of the results to share on WhatsApp (or save, where sharing files isn't possible).
 async function shareResult() {
   if (!st.room) return;
@@ -879,10 +1033,10 @@ async function shareResult() {
   const R = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(7);
   for (let i = 0, bx = -20; bx < Wd; i++) { const w = 70 + R() * 110, h = 110 + R() * 170; x.fillStyle = ['#f6c79b', '#a9dacd', '#f2a7a0', '#c9c4ef', '#f8dc8c'][i % 5]; x.fillRect(bx, Ht - h, w + 2, h); x.fillStyle = 'rgba(80,40,20,.25)'; x.fillRect(bx, Ht - h, w + 2, 8); bx += w; }
   x.fillStyle = '#fff8ec'; rr(x, 64, 100, Wd - 128, 1100, 44); x.fill();
-  const [title, why] = resultTitle(), ranked = rankList().slice(0, 6), max = Math.max(1, ...ranked.map(r => r.p.cuts));
+  const [title, why] = resultTitle(), ranked = rankList().slice(0, 6), max = Math.max(1, ...ranked.map(r => ptsOf(r.p)));
   x.textBaseline = 'alphabetic'; x.textAlign = 'left';
   x.fillStyle = '#e5266e'; x.font = '700 46px "Baloo Bhai 2", sans-serif'; x.fillText('કાઈ પો છે!', 120, 190);
-  x.fillStyle = '#76584a'; x.font = '500 32px "Hind Vadodara", sans-serif'; x.fillText(`Rooftop kite battle, room ${st.code}`, 120, 240);
+  x.fillStyle = '#76584a'; x.font = '500 32px "Hind Vadodara", sans-serif'; x.fillText('Rooftop kite battle', 120, 240);
   x.fillStyle = '#2b1a12'; let fs = 74; do { x.font = `800 ${fs}px "Baloo Bhai 2", sans-serif`; fs -= 4; } while (x.measureText(title).width > Wd - 240 && fs > 36); x.fillText(title, 120, 322);
   if (why) { x.fillStyle = '#76584a'; x.font = '500 30px "Hind Vadodara", sans-serif'; x.fillText(why, 120, 370); }
   ranked.forEach(({ p, rank }, i) => {
@@ -891,8 +1045,8 @@ async function shareResult() {
     x.drawImage(k, 170, y, 80, 96);
     x.font = '700 36px "Hind Vadodara", sans-serif'; x.fillText(p.id === st.you ? `${p.name} (me)` : p.name, 270, y + 40);
     x.fillStyle = '#efdcc4'; rr(x, 270, y + 58, 540, 18, 9); x.fill();
-    x.fillStyle = p.id === st.you ? '#e5266e' : '#ffb627'; if (p.cuts) { rr(x, 270, y + 58, Math.max(18, 540 * p.cuts / max), 18, 9); x.fill(); }
-    x.fillStyle = '#2b1a12'; x.textAlign = 'right'; x.font = '700 36px "Hind Vadodara", sans-serif'; x.fillText(`${p.cuts} ${p.cuts === 1 ? 'cut' : 'cuts'}`, Wd - 120, y + 50); x.textAlign = 'left';
+    x.fillStyle = p.id === st.you ? '#e5266e' : '#ffb627'; if (ptsOf(p)) { rr(x, 270, y + 58, Math.max(18, 540 * ptsOf(p) / max), 18, 9); x.fill(); }
+    x.fillStyle = '#2b1a12'; x.textAlign = 'right'; x.font = '700 36px "Hind Vadodara", sans-serif'; x.fillText(`${ptsOf(p)} ${ptsOf(p) === 1 ? 'point' : 'points'}`, Wd - 120, y + 50); x.textAlign = 'left';
   });
   x.fillStyle = '#76584a'; x.font = '500 28px "Hind Vadodara", sans-serif'; x.fillText(`Play at ${location.host}`, 120, 1160);
   const blob = await new Promise(res => c.toBlob(res, 'image/png'));
@@ -934,7 +1088,10 @@ document.addEventListener('click', e => {
   if (b.id === 'sFull') { set.full = !set.full; applySettings(); }
   if (b.id === 'share') navigator.share({ title: 'Kai Po Che!', text: `Join my kite battle! Room ${st.code}`, url: inviteUrl() }).catch(() => {});
   if (b.id === 'shareRes') shareResult();
-  if (d.lvl != null) send({ t: 'set', lvl: +d.lvl });
+  if (d.lvl != null) { send({ t: 'set', lvl: +d.lvl }); if (st.solo) store.set('soloLvl', +d.lvl); }
+  if (b.id === 'solo') startSolo();
+  if (b.id === 'takeBeat') startSolo(urlBeat);
+  if (b.id === 'albumBtn' && !anyDialog()) openAlbum();
   if (b.id === 'endround') { send({ t: 'end' }); $('#leaveDlg').close(); }
   if (b.id === 'sSound' || b.id === 'qsound') { set.sound = !set.sound; applySettings(); }
   if (b.id === 'sVib' || b.id === 'qvib') { set.vib = !set.vib; applySettings(); if (set.vib) buzz(30); }
@@ -951,9 +1108,11 @@ document.addEventListener('click', e => {
   if (d.manja != null) { prof.manja = +d.manja; profChanged(); }
   if (d.round) send({ t: 'set', round: +d.round });
   if (d.tod && st.room) send({ t: 'set', tod: d.tod });
+  // Removing a person takes a second tap, so nobody goes by accident.
+  if (d.kick) { if (b.dataset.sure) send({ t: 'kick', id: +d.kick }); else { b.dataset.sure = 1; b.textContent = 'Sure?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Remove'; } }, 3000); } }
   if (d.rmbot) send({ t: 'bot', add: false, id: +d.rmbot });
   if (b.id === 'addbot') send({ t: 'bot', add: true });
-  if (b.id === 'start' || b.id === 'again') { audioInit(); playTap(); send({ t: 'start' }); }
+  if (b.id === 'start' || b.id === 'again') { audioInit(); playTap(); send({ t: 'start', quick: st.solo && !!store.get('practised', false) }); }
   if (b.id === 'tolobby') send({ t: 'lobby' });
   if (b.id === 'leave' || b.id === 'leave2' || b.id === 'leave3') { if ($('#leaveDlg').open) $('#leaveDlg').close(); send({ t: 'leave' }); leaveToHome(''); }
   if (b.id === 'copy') {
@@ -978,10 +1137,15 @@ function fillHow() {
 
 /* ---------- start ---------- */
 function resize() {
-  const d = Math.min(2, devicePixelRatio || 1);
+  const d = Math.min(2, devicePixelRatio || 1) * QUALITY[qual.q];
   cv.width = Math.max(1, Math.round(cv.clientWidth * d)); cv.height = Math.max(1, Math.round(cv.clientHeight * d));
-  fitView(cv.width, cv.height); buildScene(g, st.tod || 'afternoon');
+  const up = upright() && st.scr === 'game'; viewUp = up; viewLift = up ? $('.hb').offsetHeight + 16 : 0;
+  fitView(cv.width, cv.height, viewLift * d); buildScene(g, st.tod || 'afternoon');
 }
+// A phone held upright during play: the scene moves up, clear of the buttons.
+const upright = () => innerWidth < innerHeight && innerWidth <= 700;
+let viewUp = false, viewLift = 0;
+function checkView() { const up = upright() && st.scr === 'game'; if (up !== viewUp || (up && Math.abs($('.hb').offsetHeight + 16 - viewLift) > 10)) resize(); }
 let rzT = 0; new ResizeObserver(() => { clearTimeout(rzT); rzT = setTimeout(resize, 120); }).observe(cv);
 $('#nick').value = store.get('name', '');
 if (['mouse', 'keys', 'pad'].includes(set.ctl)) inp.mode = set.ctl;
@@ -992,6 +1156,8 @@ resize(); setTod('afternoon');
 if (document.fonts) document.fonts.ready.then(() => buildScene(g, st.tod));
 if (new URLSearchParams(location.search).has('debug')) window.kpcDebug = st;   // ?debug exposes state for testing
 const urlRoom = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+const urlBeat = decodeChallenge(new URLSearchParams(location.search).get('beat') || '');
+if (urlBeat) { $('#beat').hidden = false; $('#beatText').textContent = `${urlBeat.name} scored ${points(urlBeat.pts)} in ${Math.round(urlBeat.secs / 6) / 10} minutes with ${urlBeat.kites} kites in the sky. Can you beat that?`; }
 const saved = session.get();
 show('home');
 if (saved && saved.code && (!urlRoom || urlRoom === saved.code)) { st.code = saved.code; st.token = saved.token; st.reconnecting = true; toast('Rejoining room ' + saved.code + '…'); connect({ code: saved.code, token: saved.token }); }

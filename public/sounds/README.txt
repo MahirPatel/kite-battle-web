@@ -1,9 +1,11 @@
 Optional real recordings for the kite mockup
 =============================================
 
-The mockup generates every sound in the browser. If you put a file here
-with one of these exact names, it replaces the generated version
-automatically (reload the page). MP3 or any format the browser can play,
+The mockup generates every sound in the browser. To use your own recording,
+put a file here with one of these exact names, then add its short name
+(kaipoche, lapet, cheer, music or crowd) to RECORDED at the top of js/audio.js.
+Only listed files are fetched, because asking for a missing file uses up part
+of Cloudflare's free daily requests. MP3 or any format the browser can play,
 renamed to .mp3, works.
 
   kai-po-che.mp3   A person shouting "Kai po che!" (played when you cut a kite)

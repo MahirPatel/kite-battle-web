@@ -3,6 +3,9 @@
 import { PAPER, MAN, W } from './shared/config.js';
 import { clamp } from './shared/sim.js';
 
+// Recordings that are really in /sounds, for example ['cheer', 'music']. Only these are fetched: asking for a missing
+// file would wake the Cloudflare Worker and use up part of the free daily requests.
+const RECORDED = [];
 const FILES = { kaipoche: 'sounds/kai-po-che.mp3', lapet: 'sounds/lapet.mp3', cheer: 'sounds/cheer.mp3', music: 'sounds/music-loop.mp3', crowd: 'sounds/crowd-loop.mp3' };
 export const AU = { ctx: null, on: true, vol: .85, musOn: true, buf: {}, beat: 0, step: 0, voices: new Map(), spoke: false };
 
@@ -139,7 +142,7 @@ export function preview(i) {
 }
 function loadFiles() {
   if (location.protocol === 'file:') return;
-  Object.entries(FILES).forEach(([key, u]) => fetch(u).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(a => AU.ctx.decodeAudioData(a)).then(b => {
+  RECORDED.forEach(key => fetch(FILES[key]).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(a => AU.ctx.decodeAudioData(a)).then(b => {
     AU.buf[key] = b;
     if (key === 'music' || key === 'crowd') { const s = AU.ctx.createBufferSource(); s.buffer = b; s.loop = true; s.connect(key === 'music' ? aG(1.15, AU.mus) : aG(.5, AU.amb)); s.start(); }
   }).catch(() => {}));

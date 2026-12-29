@@ -77,10 +77,17 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhai+2:wght@600;700;800&family=Hind+Vadodara:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/baloo-bhai-2-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/hind-vadodara-400-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/game.css">
+<link rel="modulepreload" href="js/scene.js">
+<link rel="modulepreload" href="js/audio.js">
+<link rel="modulepreload" href="js/solo.js">
+<link rel="modulepreload" href="js/progress.js">
+<link rel="modulepreload" href="js/shared/config.js">
+<link rel="modulepreload" href="js/shared/names.js">
+<link rel="modulepreload" href="js/shared/sim.js">
+<link rel="modulepreload" href="js/shared/room.js">
 <script type="module" src="js/main.js"></script>
 </head>
 <body>
@@ -92,13 +99,16 @@
       <div class="hhead">
         <p class="guj">કાઈ પો છે!</p>
         <h1>Kai Po Che!</h1>
-        <p class="lede">Rooftop kite battles over old Ahmedabad. Make a room, send the code to friends, and cut their patang before they cut yours.</p>
+        <p class="lede">Rooftop kite battles over old Ahmedabad. Cut their patang, loot the ones that float away, and catch the golden one.</p>
+        <div class="beat" id="beat" hidden><p id="beatText"></p><button type="button" class="btn sec" id="takeBeat">Take the challenge</button></div>
         <p class="invite" id="invite" hidden></p>
       </div>
       <form class="homef" id="homeForm">
+        <button type="button" class="btn pri wide" id="solo">Fly now</button>
+        <p class="muted small solonote">Straight into a battle with bots. Or play with friends:</p>
         <label for="nick">Your name</label>
         <input id="nick" maxlength="14" autocomplete="nickname" placeholder="Your name" enterkeyhint="go">
-        <button type="button" class="btn pri wide" id="create" data-label="Create a room">Create a room</button>
+        <button type="button" class="btn sec wide" id="create" data-label="Create a room">Create a room</button>
         <div class="join">
           <input id="code" placeholder="Room code" maxlength="4" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
           <button type="submit" class="btn sec" id="join" data-label="Join">Join</button>
@@ -114,12 +124,15 @@
         <p class="credit">Made by Mahir Patel · <a href="https://github.com/MahirPatel/" target="_blank" rel="noopener">GitHub</a> · <a href="https://www.linkedin.com/in/mahirnpatel/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://mahirpatel.github.io/mahir-patel/" target="_blank" rel="noopener">Profile</a></p>
       </div>
     </div>
+    <div class="side">
+    <div class="card prog"><div id="ptitle"></div><div id="pdaily"></div><button type="button" class="btn ghost" id="albumBtn">My patang collection</button></div>
     <ul class="card how">
       <li><svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="9"/><circle cx="14" cy="14" r="2"/><path d="M14 2v5M14 21v5M2 14h5M21 14h5"/></svg><span><b>Aim the nose</b>Mouse, finger, arrow keys, phone tilt or a gamepad.</span></li>
       <li><svg viewBox="0 0 28 28"><path d="M8 8l5-5 5 5-5 5z"/><path d="M15 11l8 8M23 13v6h-6"/></svg><span><b>Hold to pull</b>The kite shoots wherever its nose points.</span></li>
-      <li><svg viewBox="0 0 28 28"><circle cx="9" cy="19" r="6"/><circle cx="9" cy="19" r="2"/><path d="M13 15L24 4"/></svg><span><b>Dheel and reel</b>Let out string to fly far, reel in to come back.</span></li>
-      <li><svg viewBox="0 0 28 28"><path d="M3 22L25 6M3 6l22 16"/><circle cx="14" cy="14" r="2.5"/></svg><span><b>Cross strings to cut</b>Pull harder or feed faster than your rival. Sharper manja wins.</span></li>
+      <li><svg viewBox="0 0 28 28"><circle cx="9" cy="19" r="6"/><circle cx="9" cy="19" r="2"/><path d="M13 15L24 4"/></svg><span><b>Dheel and reel</b>Let out string and your kite flies far away. Reel in to bring it back.</span></li>
+      <li><svg viewBox="0 0 28 28"><path d="M3 22L25 6M3 6l22 16"/><circle cx="14" cy="14" r="2.5"/></svg><span><b>Cross strings to cut</b>Pull tight or feed fast. A loose string gets cut.</span></li>
     </ul>
+    </div>
   </div>
   <button class="iconbtn corner" data-open="settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
 </section>
@@ -127,7 +140,7 @@
 <section id="lobby" class="screen">
   <div class="card lobby">
     <div class="lh">
-      <div><p class="muted">Room code</p><h2 class="code" id="lcode">----</h2></div>
+      <div><p class="muted" id="lcodeH">Room code</p><h2 class="code" id="lcode">----</h2></div>
       <div class="row">
         <button class="btn sec" id="share" hidden>Share invite</button>
         <button class="btn sec" id="copy">Copy invite link</button>
@@ -224,16 +237,17 @@
     <div class="chip watchchip" id="watchchip">You're watching. You get the next free kite.</div>
     <div class="ctrls"><button id="breel" aria-label="Reel in string">Reel<small>lapet</small></button><button id="bdheel" aria-label="Dheel, let out string">Dheel<small>let out</small></button><button id="bpull" aria-label="Pull string">Pull<small>kheench</small></button></div>
   </div>
-  <div id="rotate"><p>Turn your phone sideways for a bigger sky.</p></div>
+  <div id="rotate"><p><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/></svg>Turn your phone for the whole sky</p></div>
 </section>
 
 <section id="result" class="screen">
   <div class="card result">
     <div><p class="muted" id="rsub">Round over</p><h2 id="rtitle"></h2><p class="muted small" id="rwhy"></p></div>
+    <ul class="rnews" id="rnews" hidden></ul>
     <ul class="podium" id="podium"></ul>
     <div class="stats" id="stats"></div>
     <p class="muted" id="rwait"></p>
-    <div class="row rbtns"><button class="btn pri" id="again">Play again</button><button class="btn sec" id="tolobby">Back to lobby</button><button class="btn ghost" id="shareRes">Share result</button><button class="btn ghost" id="leave2">Leave room</button></div>
+    <div class="row rbtns"><button class="btn pri" id="again">Play again</button><a class="btn wa" id="challenge" target="_blank" rel="noopener">Challenge a friend</a><button class="btn sec" id="tolobby">Back to lobby</button><button class="btn ghost" id="shareRes">Share result</button><button class="btn ghost" id="leave2">Leave room</button></div>
   </div>
 </section>
 
@@ -256,12 +270,22 @@
     <h2 id="howH">How to play</h2>
     <ul class="howsteps" id="howSteps"></ul>
     <div class="hownote">
-      <p><b>Pech: crossing strings.</b> When two strings cross in the battle they saw at each other. The two bars show how much strength each string has left. Keep pulling (or let out fast) to cut quicker. Sharp Surti manja cuts fastest, thick saada dori lasts longest.</p>
-      <p><b>Winning.</b> Most cuts when the time runs out wins. A cut kite comes back after a few seconds.</p>
+      <p><b>Pech: crossing strings.</b> When two strings cross in the battle they saw at each other. The two bars show how much strength each string has left. Moving string cuts: <b>pull</b> when you are close, <b>dheel</b> when you are far and still have string on the firki. A steep crossing cuts faster, the higher kite has a small edge, and a loose string is easily cut.</p>
+      <p><b>Points.</b> A cut is 1 point, plus 1 for revenge on whoever cut you last. Most points wins, and the last 30 seconds count double.</p>
+      <p><b>Loot.</b> A cut kite floats away. Touch it with your string and pull to catch it: 1 point, and it joins your collection. The golden patang is worth 3, and crosses the sky now and then.</p>
       <p><b>Shouts.</b> Tap the speech button (or keys 1 to 6) to shout from your roof.</p>
     </div>
     <div class="srow"><div><b>Controls card</b><span class="muted">Show the small controls reminder during battles</span></div><button type="button" class="tog" role="switch" id="sCard2" aria-checked="true" aria-label="Controls card"></button></div>
     <button class="btn pri done" value="close">Got it</button>
+  </form>
+</dialog>
+<dialog id="albumDlg" aria-labelledby="albumH">
+  <form method="dialog" class="set">
+    <h2 id="albumH">My patang collection</h2>
+    <ul class="album" id="albumList"></ul>
+    <h3>Badges</h3>
+    <ul class="badges" id="badgeList"></ul>
+    <button class="btn pri done" value="close">Done</button>
   </form>
 </dialog>
 <dialog id="leaveDlg" aria-labelledby="leaveH">

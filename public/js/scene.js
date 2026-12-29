@@ -17,12 +17,14 @@ export function rr(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcT
 function arch(x, cx, y, w, h) { x.beginPath(); x.moveTo(cx - w / 2, y + h); x.lineTo(cx - w / 2, y + w / 2); x.arc(cx, y + w / 2, w / 2, Math.PI, 0); x.lineTo(cx + w / 2, y + h); x.closePath(); x.fill(); }
 
 // View: how the fixed 1600-wide world maps onto this screen.
-export const V = { k: 1, offX: 0, T0: 100, M: 70 };
-export function fitView(cw, ch) {
-  V.k = Math.min(ch / 1000, cw / W);
-  V.offX = (cw / V.k - W) / 2;
-  V.T0 = ch / V.k - VH;
-  V.M = V.offX + 70;
+// lift: canvas pixels kept free at the bottom for the buttons on an upright phone. There the view is also
+// closer, so it shows only part of the city; pan is how far the camera may slide sideways to follow your kite.
+export const V = { k: 1, offX: 0, T0: 100, M: 70, lift: 0, pan: 0 };
+export function fitView(cw, ch, lift = 0) {
+  V.k = Math.min((ch - lift) / 1000, cw / (lift ? 1050 : W)); V.lift = lift / V.k;
+  V.offX = (cw / V.k - W) / 2; V.pan = Math.max(0, -V.offX);
+  V.T0 = ch / V.k - VH - V.lift;
+  V.M = Math.max(0, V.offX) + 70;
 }
 
 /* ---------- scenery ---------- */
@@ -116,7 +118,7 @@ export function setStands(xs) {
   if (S.tod) S.near = layer(560, 940, x => near(x, TOD[S.tod] || TOD.afternoon));
 }
 export function buildScene(g, tod) {
-  const P = TOD[tod] || TOD.afternoon; S.tod = tod;
+  const P = TOD[tod] || TOD.afternoon; S.tod = tod; S.moonlit = !!P.moon;
   document.body.style.background = P.sky[1];
   S.far = layer(300, 900, x => far(x, P)); S.mid = layer(470, 940, x => mid(x, P)); S.near = layer(560, 940, x => near(x, P));
   S.skyG = g.createLinearGradient(0, 0, 0, g.canvas.height); P.sky.forEach((c, i) => S.skyG.addColorStop(i / (P.sky.length - 1), c));
@@ -132,18 +134,18 @@ export const isNight = () => !!TOD[S.tod].moon;
 export const haze = () => TOD[S.tod].haze;
 
 // Ambient motion: birds, sky lanterns, wind streaks and night fireworks.
-export function updateScene(dt, t, windY, onPop) {
+export function updateScene(dt, t, windV, onPop) {
   const M = V.M, T0 = V.T0, P = TOD[S.tod];
   S.birds.forEach(b => { b.x += b.v * dt; if (b.x > W + M + 30) b.x = -M - 30; });
-  S.lan.forEach(l => { l.y -= l.v * dt; l.x += windY(l.y) * .12 * dt; if (l.y < -T0 - 40) { l.y = 720; l.x = Math.random() * (W + 2 * M) - M; } if (l.x > W + M + 40) l.x = -M - 30; if (l.x < -M - 40) l.x = W + M + 30; });
-  S.streaks.forEach(s => { s.x += windY(s.y) * 2.4 * dt; s.y += Math.sin(t + s.ph) * 6 * dt; if (s.x > W + M) { s.x = -M; s.y = -T0 + Math.random() * (640 + T0); } if (s.x < -M) { s.x = W + M; s.y = -T0 + Math.random() * (640 + T0); } });
+  S.lan.forEach(l => { l.y -= l.v * dt; l.x += windV(l.y).x * .12 * dt; if (l.y < -T0 - 40) { l.y = 720; l.x = Math.random() * (W + 2 * M) - M; } if (l.x > W + M + 40) l.x = -M - 30; if (l.x < -M - 40) l.x = W + M + 30; });
+  S.streaks.forEach(s => { const w = windV(s.y); s.x += w.x * 2.4 * dt; s.y += (Math.sin(t + s.ph) * 6 - w.up * 2.4) * dt; if (s.y < -T0 - 20) { s.y = 640; s.x = Math.random() * (W + 2 * M) - M; } if (s.x > W + M) { s.x = -M; s.y = -T0 + Math.random() * (640 + T0); } if (s.x < -M) { s.x = W + M; s.y = -T0 + Math.random() * (640 + T0); } });
   if (P.moon) { S.fwT -= dt; if (S.fwT <= 0) { S.fwT = 2 + Math.random() * 3.5; const x = W * (.1 + Math.random() * .8), y = -T0 * .3 + 170 + Math.random() * 200, c = ['#ffd36b', '#ff5d8f', '#7df0c8', '#ffffff', '#ff9a3c'][Math.random() * 5 | 0]; for (let i = 0; i < 46; i++) { const a = i / 46 * TAU, s = 60 + Math.random() * 50; S.fw.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, l: 1.4 + Math.random() * .6, c }); } onPop && onPop(x); } }
   S.fw = S.fw.filter(f => (f.l -= dt) > 0); S.fw.forEach(f => { f.x += f.vx * dt; f.y += f.vy * dt; f.vx *= .985; f.vy = f.vy * .985 + 28 * dt; });
 }
 
 const par = (g, ox, oy, f, fn) => { g.save(); g.translate(ox * (1 - f), oy * (1 - f)); fn(); g.restore(); };
 // Sky, sun or moon, far city, lanterns, wind streaks, middle city, birds.
-export function drawBack(g, t, ox, oy, windY) {
+export function drawBack(g, t, ox, oy, windV) {
   const P = TOD[S.tod], k = V.k;
   g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = S.skyG; g.fillRect(0, 0, g.canvas.width, g.canvas.height);
   g.setTransform(k, 0, 0, k, (V.offX - ox) * k, (V.T0 - oy) * k);
@@ -154,11 +156,14 @@ export function drawBack(g, t, ox, oy, windY) {
   });
   par(g, ox, oy, .35, () => { g.drawImage(S.far.c, -V.M, S.far.y0, W + 2 * V.M, S.far.h); S.fw.forEach(f => { g.globalAlpha = Math.min(1, f.l); g.fillStyle = f.c; g.fillRect(f.x, f.y, 2.2, 2.2); }); g.globalAlpha = 1; });
   par(g, ox, oy, .5, () => { S.lan.forEach(l => { const x = l.x + Math.sin(t * .7 + l.ph) * 6, y = l.y, s = l.s; g.globalAlpha = .65 * (.8 + .2 * Math.sin(t * 7 + l.ph)); g.drawImage(S.lanS, x - 30 * s, y - 30 * s, 60 * s, 60 * s); g.globalAlpha = 1; g.fillStyle = '#ff9d2e'; rr(g, x - 5 * s, y - 7 * s, 10 * s, 14 * s, 3 * s); g.fill(); g.fillStyle = '#ffe9a8'; g.fillRect(x - 1.8 * s, y - 4 * s, 3.6 * s, 8 * s); }); });
-  par(g, ox, oy, .8, () => { g.strokeStyle = P.moon ? 'rgba(255,255,255,.07)' : 'rgba(255,255,255,.26)'; g.lineWidth = 1; g.beginPath(); S.streaks.forEach(s => { const w = windY(s.y), l = 8 + Math.abs(w) * .4; g.moveTo(s.x, s.y); g.lineTo(s.x - l * Math.sign(w || 1), s.y - Math.sin(t + s.ph) * 1.5); }); g.stroke(); });
+  par(g, ox, oy, .8, () => { g.strokeStyle = P.moon ? 'rgba(255,255,255,.07)' : 'rgba(255,255,255,.26)'; g.lineWidth = 1; g.beginPath(); S.streaks.forEach(s => { const w = windV(s.y), l = .4 + 8 / w.v; g.moveTo(s.x, s.y); g.lineTo(s.x - w.x * l, s.y + w.up * l); }); g.stroke(); });
   par(g, ox, oy, .65, () => g.drawImage(S.mid.c, -V.M, S.mid.y0, W + 2 * V.M, S.mid.h));
   par(g, ox, oy, .55, () => { g.strokeStyle = S.tod === 'sunset' ? '#3a2430' : '#2b2a33'; g.lineWidth = 1.6; S.birds.forEach(b => { const f = Math.sin(t * 8 + b.ph) * 4; g.beginPath(); g.moveTo(b.x - 7, b.y - f); g.quadraticCurveTo(b.x - 3, b.y - 4, b.x, b.y); g.quadraticCurveTo(b.x + 3, b.y - 4, b.x + 7, b.y - f); g.stroke(); }); });
 }
-export const drawNear = g => g.drawImage(S.near.c, -V.M, S.near.y0, W + 2 * V.M, S.near.h);
+export function drawNear(g) {
+  g.drawImage(S.near.c, -V.M, S.near.y0, W + 2 * V.M, S.near.h);
+  if (V.lift) { g.fillStyle = S.moonlit ? '#1b1c38' : '#6b4a3c'; g.fillRect(-V.M - 60, 936, W + 2 * V.M + 120, V.lift + 80); }   // the street, behind the buttons
+}
 
 /* ---------- people on the roofs ---------- */
 export function fig(g, x, y, kurta, hand) {

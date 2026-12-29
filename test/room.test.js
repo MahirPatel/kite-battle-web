@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Room, GRACE_MS, HELLO_MS, SILENT_MS, IDLE_MS, HOST_IDLE_MS } from '../src/room.js';
 import { HZ, WARMUP, PROTO, CLOSE, MAX_KITES, MAX_WATCHERS } from '../public/js/shared/config.js';
-import { LMAX, windBase } from '../public/js/shared/sim.js';
+import { LMAX, windSpeed } from '../public/js/shared/sim.js';
 
 let T = 1e9;                                    // fake clock in ms, moved by hand
 const now = () => T;
@@ -77,19 +77,20 @@ console.log('kite gaps at battle start:', gaps([...room.players.values()].map(p 
 
 /* ---------- a full battle ---------- */
 let lowest = -1e9, flips = 0, minWind = 1e9, firstPech = null;
-const sign0 = Math.sign(room.wind.v1);
+const sign0 = Math.sign(room.wind.a1);
 for (let i = 0; i < 120 * HZ + 5; i++) {
   room.step();
-  if (firstPech == null && room.pt.size) firstPech = i / HZ;
+  if (firstPech == null && room.pt.size) firstPech = (room.tick - (room.end - room.round * HZ)) / HZ;
   for (const p of room.players.values()) if (!p.kite.cut) lowest = Math.max(lowest, p.kite.y - p.kite.roof);
-  if (Math.sign(room.wind.v1) !== sign0) flips = 1;
-  minWind = Math.min(minWind, Math.abs(windBase(room.wind, room.tick / HZ)));
+  if (Math.sign(room.wind.a1) !== sign0) flips = 1;
+  minWind = Math.min(minWind, windSpeed(room.wind, room.tick / HZ));
 }
 const cuts = [...room.players.values()].reduce((s, p) => s + p.cuts, 0);
 assert.equal(room.phase, 'result', 'round ends');
 console.log(`first pech ${firstPech == null ? 'never' : firstPech.toFixed(1) + ' s'} into the battle; string max ${LMAX}, lowest kite ${Math.round(-lowest)} above its roof, cuts ${cuts}, wind flipped ${!!flips}, calmest wind ${minWind.toFixed(1)}`);
 assert.ok(firstPech == null || firstPech > 1, 'nobody is tangled the moment the battle starts');
 assert.ok(-lowest >= 129, 'kites stay above the roofs');
+assert.ok(minWind > 50, 'the wind never dies away, even while it changes sides');
 assert.equal(room.players.get(wb.you).prof.style, 'classic', 'the saved style change applies once the round is over');
 
 /* ---------- reconnecting ---------- */
@@ -170,7 +171,7 @@ assert.ok(seat.you && seat.note === 'seat', 'the first watcher gets the free kit
   const pa = r.players.get(P.w.you), pb = r.players.get(Q.w.you), line = (x0, y0, x1, y1) => Array.from({ length: 24 }, (_, i) => ({ x: x0 + (x1 - x0) * i / 23, y: y0 + (y1 - y0) * i / 23 }));
   const lose = { a: 0, b: 0 };
   for (let i = 0; i < 400; i++) {
-    for (const p of [pa, pb]) Object.assign(p.kite, { cut: false, hp: .0001, pull: true, let: false });
+    for (const p of [pa, pb]) Object.assign(p.kite, { cut: false, hp: .0001, pull: true, let: false, x: 500, y: 300, z: 0, ten: 1 });
     if (i >= 200) pa.kite.hp = .00005;   // second half: the first joiner is weaker and must always be the one cut
     pa.kite.rope = line(100, 800, 900, 100); pb.kite.rope = line(900, 800, 100, 100); r.pt.clear();
     r.pech([pa, pb]);
